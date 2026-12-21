@@ -1,0 +1,213 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Local uploaded Anek Bangla font files */
+@font-face {
+  font-family: 'Anek Bangla';
+  src: url('/fonts/AnekBangla-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Anek Bangla';
+  src: url('/fonts/AnekBangla-Medium.ttf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Anek Bangla';
+  src: url('/fonts/AnekBangla-SemiBold.ttf') format('truetype');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Anek Bangla';
+  src: url('/fonts/AnekBangla-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@layer base {
+  html,
+  body {
+    scroll-behavior: smooth;
+    font-family: 'Anek Bangla', sans-serif;
+    letter-spacing: normal;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, h4, h5, .font-display, .font-expanded {
+    font-family: 'Anek Bangla', sans-serif;
+    letter-spacing: normal;
+  }
+
+  h1, h2, h3, h4 {
+    line-height: 1.3;
+  }
+}
+
+/* Subtle architectural grid background inspired by editorial bento sections */
+.bg-editorial-grid {
+  background-image:
+    linear-gradient(to right, rgba(16, 36, 32, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(16, 36, 32, 0.045) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
+.bg-dark-grid {
+  background-image:
+    linear-gradient(to right, rgba(229, 173, 67, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(229, 173, 67, 0.05) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+/* Vertical text for collapsed accordion slivers */
+.writing-vertical {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+
+/* Ticket-style perforated divider */
+.ticket-divider {
+  position: relative;
+}
+.ticket-divider::before,
+.ticket-divider::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background-color: rgba(13, 31, 27, 0.82);
+}
+.ticket-divider::before {
+  top: -11px;
+}
+.ticket-divider::after {
+  bottom: -11px;
+}
+
+/* Clothesline rope effect */
+.clothesline-rope {
+  height: 2px;
+  background: linear-gradient(90deg, rgba(16, 36, 32, 0.12) 0%, #8c7a5b 18%, #a68d65 50%, #8c7a5b 82%, rgba(16, 36, 32, 0.12) 100%);
+  box-shadow: 0 2px 6px rgba(13, 31, 27, 0.18);
+}
+
+/* Hide scrollbars cleanly */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Gentle barcode strip for hero ticket search */
+.barcode-strip {
+  background-image: repeating-linear-gradient(
+    90deg,
+    #102420 0px,
+    #102420 2px,
+    transparent 2px,
+    transparent 4px,
+    #102420 4px,
+    #102420 5px,
+    transparent 5px,
+    transparent 8px,
+    #102420 8px,
+    #102420 11px,
+    transparent 11px,
+    transparent 13px
+  );
+}
+
+@keyframes fadeSlideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-megamenu {
+  animation: fadeSlideDown 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.2s ease-out forwards;
+}
+
+@keyframes slideInRight {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+.animate-slide-right {
+  animation: slideInRight 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Ultra-lightweight GPU-only soft animations */
+@keyframes heroFadeUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-hero-up {
+  animation: heroFadeUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-hero-up-delay {
+  animation: heroFadeUp 0.55s 0.1s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.reveal-soft {
+  opacity: 0;
+  transform: translate3d(0, 16px, 0);
+  transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1), transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+.reveal-soft.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-hero-up,
+  .animate-hero-up-delay,
+  .animate-megamenu,
+  .animate-fade-in,
+  .animate-slide-right {
+    animation: none !important;
+  }
+  .reveal-soft {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+}

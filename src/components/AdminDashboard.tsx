@@ -1,0 +1,2339 @@
+import React, { useState, useMemo } from 'react';
+import {
+  LayoutDashboard,
+  Package,
+  ShoppingCart,
+  Calendar,
+  Settings,
+  LogOut,
+  ArrowLeft,
+  Plus,
+  Pencil,
+  Trash2,
+  X,
+  TrendingUp,
+  AlertTriangle,
+  CheckCircle2,
+  Eye,
+  Lock,
+  Search,
+  Users,
+  Tag,
+  Download,
+  Printer,
+  RotateCcw,
+  ExternalLink,
+  Minus,
+  Mail,
+  Send,
+  Copy,
+  Image as ImageIcon,
+  MessageSquare,
+  ArrowUp,
+  ArrowDown,
+} from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
+import { IMAGE_PRESETS } from '../data/seed';
+import {
+  CategorySlug,
+  CouponCode,
+  DropEvent,
+  HeroSlide,
+  Order,
+  OrderStatus,
+  Product,
+  ProductSize,
+  PromoPopupConfig,
+  StoreSettings,
+  User,
+} from '../types';
+import {
+  formatTaka,
+  getCategoryLabel,
+  getOrderStatusLabel,
+  ORDER_STATUS_META,
+  toBnNumber,
+} from '../utils/format';
+import { Lang } from '../utils/i18n';
+
+interface AdminDashboardProps {
+  products: Product[];
+  orders: Order[];
+  users: User[];
+  currentUser: User | null;
+  drops: DropEvent[];
+  heroSlides: HeroSlide[];
+  popupConfig: PromoPopupConfig;
+  settings: StoreSettings;
+  lang: Lang;
+  onToggleLang: () => void;
+  onExitAdmin: () => void;
+  onAddProduct: (product: Product) => void;
+  onUpdateProduct: (product: Product) => void;
+  onDeleteProduct: (id: string) => void;
+  onUpdateOrderStatus: (orderId: string, status: OrderStatus) => void;
+  onMarkEmailSent: (orderId: string) => void;
+  onDeleteOrder: (orderId: string) => void;
+  onDeleteUser: (userId: string) => void;
+  onAddDrop: (drop: DropEvent) => void;
+  onDeleteDrop: (id: string) => void;
+  onUpdateHeroSlides: (slides: HeroSlide[]) => void;
+  onUpdatePopupConfig: (config: PromoPopupConfig) => void;
+  onPreviewPopup: () => void;
+  onUpdateSettings: (settings: StoreSettings) => void;
+  onResetAllData: () => void;
+}
+
+type AdminTab =
+  | 'overview'
+  | 'products'
+  | 'orders'
+  | 'customers'
+  | 'coupons'
+  | 'slider'
+  | 'popup'
+  | 'drops'
+  | 'settings';
+
+const ALL_SIZES: ProductSize[] = ['S', 'M', 'L', 'XL', 'XXL'];
+
+export const AdminDashboard: React.FC<AdminDashboardProps> = ({
+  products,
+  orders,
+  users,
+  currentUser,
+  drops,
+  heroSlides,
+  popupConfig,
+  settings,
+  lang,
+  onToggleLang,
+  onExitAdmin,
+  onAddProduct,
+  onUpdateProduct,
+  onDeleteProduct,
+  onUpdateOrderStatus,
+  onMarkEmailSent,
+  onDeleteOrder,
+  onDeleteUser,
+  onAddDrop,
+  onDeleteDrop,
+  onUpdateHeroSlides,
+  onUpdatePopupConfig,
+  onPreviewPopup,
+  onUpdateSettings,
+  onResetAllData,
+}) => {
+  const isEn = lang === 'en';
+
+  const [authed, setAuthed] = useState(currentUser?.role === 'admin');
+  const [email, setEmail] = useState('admin@metrix.com');
+  const [password, setPassword] = useState('metrix2026');
+  const [loginError, setLoginError] = useState('');
+
+  const [tab, setTab] = useState<AdminTab>('overview');
+  const [productSearch, setProductSearch] = useState('');
+  const [orderSearch, setOrderSearch] = useState('');
+  const [orderFilter, setOrderFilter] = useState<OrderStatus | 'all'>('all');
+  const [orderMonthFilter, setOrderMonthFilter] = useState<string>('all');
+  const [customerSearch, setCustomerSearch] = useState('');
+
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [productModalOpen, setProductModalOpen] = useState(false);
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [emailModalOrder, setEmailModalOrder] = useState<Order | null>(null);
+  const [copiedEmail, setCopiedEmail] = useState(false);
+
+  const buildOrderEmail = (order: Order) => {
+    const matchedUser = users.find(
+      (u) => u.id === order.userId || u.phone.replace(/\D/g, '') === order.phone.replace(/\D/g, '')
+    );
+    const to = order.email || matchedUser?.email || '';
+    const itemsText = order.items
+      .map(
+        (it, i) =>
+          `${i + 1}. ${it.name} (Size: ${it.size}, Color: ${it.color}) x ${it.qty} = ৳${(
+            it.price * it.qty
+          ).toLocaleString('en-US')}`
+      )
+      .join('\n');
+    const subject = `Order Confirmation #${order.id} — Metrix Lifestyle`;
+    const body = isEn
+      ? `Assalamu Alaikum ${order.customerName},\n\nThank you for ordering from Metrix Lifestyle! Your order has been received.\n\nOrder ID: ${order.id}\nStatus: ${getOrderStatusLabel(order.status, 'en')}\n\nItems Ordered:\n${itemsText}\n\nSubtotal: ৳${order.subtotal.toLocaleString('en-US')}\nDelivery Charge: ৳${order.deliveryCharge.toLocaleString('en-US')}${order.discount > 0 ? `\nDiscount: -৳${order.discount.toLocaleString('en-US')}` : ''}\nTotal Payable: ৳${order.total.toLocaleString('en-US')}\nPayment Method: ${order.paymentMethod.toUpperCase()}\n\nDelivery Address: ${order.address}, ${order.city}\n\nNeed help? Call us: ${settings.phone}\nEmail: ${settings.email}\n\nBest regards,\nMetrix Lifestyle Team`
+      : `আসসালামু আলাইকুম ${order.customerName},\n\nমেট্রিক্স লাইফস্টাইল থেকে অর্ডার করার জন্য আন্তরিক ধন্যবাদ! আমরা আপনার অর্ডারটি গ্রহণ করেছি।\n\nঅর্ডার আইডি: ${order.id}\nবর্তমান অবস্থা: ${getOrderStatusLabel(order.status, 'bn')}\n\nঅর্ডারকৃত পণ্যসমূহ:\n${itemsText}\n\nসাবটোটাল: ${formatTaka(order.subtotal, 'bn')}\nডেলিভারি চার্জ: ${formatTaka(order.deliveryCharge, 'bn')}${order.discount > 0 ? `\nডিসকাউন্ট: -${formatTaka(order.discount, 'bn')}` : ''}\nসর্বমোট বিল: ${formatTaka(order.total, 'bn')}\nপেমেন্ট পদ্ধতি: ${order.paymentMethod === 'cod' ? 'ক্যাশ অন ডেলিভারি' : order.paymentMethod.toUpperCase()}\n\nডেলিভারি ঠিকানা: ${order.address}, ${order.city}\n\nযেকোনো প্রয়োজনে কল করুন: ${settings.phone}\nইমেইল: ${settings.email}\n\nশুভেচ্ছান্তে,\nমেট্রিক্স লাইফস্টাইল টিম`;
+    return { to, subject, body };
+  };
+
+  // Drop form
+  const [dropDay, setDropDay] = useState('');
+  const [dropMonth, setDropMonth] = useState('ফেব্রুয়ারি');
+  const [dropTitle, setDropTitle] = useState('');
+  const [dropTag, setDropTag] = useState('নতুন ড্রপ');
+  const [dropDesc, setDropDesc] = useState('');
+  const [dropCat, setDropCat] = useState<'collection' | 'offer' | 'popup'>('collection');
+  const [dropImg, setDropImg] = useState('/images/prod-polo.jpg');
+
+  // Coupon form
+  const [couponCode, setCouponCode] = useState('');
+  const [couponPercent, setCouponPercent] = useState(10);
+  const [couponMinOrder, setCouponMinOrder] = useState(1000);
+
+  // Settings draft
+  const [settingsDraft, setSettingsDraft] = useState<StoreSettings>(settings);
+  const [savedNotice, setSavedNotice] = useState(false);
+
+  // Popup draft
+  const [popupDraft, setPopupDraft] = useState<PromoPopupConfig>(popupConfig);
+  const [popupSaved, setPopupSaved] = useState(false);
+
+  // Hero Slider new slide form
+  const [slideTitle, setSlideTitle] = useState('');
+  const [slideHighlight, setSlideHighlight] = useState('');
+  const [slideEyebrow, setSlideEyebrow] = useState('মেট্রিক্স লাইফস্টাইল · নতুন ড্রপ');
+  const [slideImage, setSlideImage] = useState('/images/hero-banner.jpg');
+  const [slideCustomUrl, setSlideCustomUrl] = useState('');
+  const [slideCat, setSlideCat] = useState<CategorySlug | 'all'>('all');
+
+  const handleAddSlide = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!slideTitle.trim()) return;
+    const newSlide: HeroSlide = {
+      id: `hs-${Date.now().toString().slice(-4)}`,
+      eyebrow: slideEyebrow.trim() || 'মেট্রিক্স লাইফস্টাইল',
+      eyebrowEn: 'Metrix Lifestyle · Featured',
+      title: slideTitle.trim(),
+      titleEn: slideTitle.trim(),
+      highlight: slideHighlight.trim() || 'নতুন কালেকশন',
+      highlightEn: slideHighlight.trim() || 'New Collection',
+      image: slideCustomUrl.trim() || slideImage,
+      ctaLabel: 'কালেকশন দেখুন',
+      ctaLabelEn: 'Explore Now',
+      ctaCategory: slideCat,
+      active: true,
+    };
+    onUpdateHeroSlides([...heroSlides, newSlide]);
+    setSlideTitle('');
+    setSlideHighlight('');
+    setSlideCustomUrl('');
+  };
+
+  const handleMoveSlide = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir;
+    if (target < 0 || target >= heroSlides.length) return;
+    const copy = [...heroSlides];
+    const [moved] = copy.splice(idx, 1);
+    copy.splice(target, 0, moved);
+    onUpdateHeroSlides(copy);
+  };
+
+  const handleToggleSlide = (id: string) => {
+    onUpdateHeroSlides(heroSlides.map((s) => (s.id === id ? { ...s, active: !s.active } : s)));
+  };
+
+  const handleDeleteSlide = (id: string) => {
+    if (heroSlides.length <= 1) return;
+    onUpdateHeroSlides(heroSlides.filter((s) => s.id !== id));
+  };
+
+  const handleSavePopup = (e: React.FormEvent) => {
+    e.preventDefault();
+    onUpdatePopupConfig(popupDraft);
+    setPopupSaved(true);
+    setTimeout(() => setPopupSaved(false), 2200);
+  };
+
+  // Product form draft
+  const [formState, setFormState] = useState({
+    name: '',
+    subtitle: '',
+    category: 'polo' as CategorySlug,
+    price: 1290,
+    comparePrice: 1550,
+    badge: 'নতুন ড্রপ',
+    fabric: '১০০% কম্বেড কটন',
+    fit: 'রেগুলার ফিট',
+    description: '',
+    image: '/images/prod-polo.jpg',
+    customImageUrl: '',
+    stock: 20,
+    sizes: ['S', 'M', 'L', 'XL'] as ProductSize[],
+    hangingRack: true,
+    featured: true,
+  });
+
+  const stats = useMemo(() => {
+    const validOrders = orders.filter((o) => o.status !== 'cancelled');
+    const revenue = validOrders.reduce((s, o) => s + o.total, 0);
+    const pendingCount = orders.filter((o) => o.status === 'pending').length;
+    const deliveredCount = orders.filter((o) => o.status === 'delivered').length;
+    const lowStockCount = products.filter((p) => p.stock <= 8).length;
+    const customerCount = users.filter((u) => u.role === 'customer').length;
+    const avgOrder = validOrders.length ? Math.round(revenue / validOrders.length) : 0;
+    return {
+      revenue,
+      totalOrders: orders.length,
+      pendingCount,
+      deliveredCount,
+      lowStockCount,
+      customerCount,
+      avgOrder,
+    };
+  }, [orders, products, users]);
+
+  const openNewProductModal = () => {
+    setEditingProduct(null);
+    setFormState({
+      name: '',
+      subtitle: '',
+      category: 'polo',
+      price: 1290,
+      comparePrice: 1590,
+      badge: 'নতুন ড্রপ',
+      fabric: '১০০% প্রিমিয়াম কটন',
+      fit: 'রেগুলার ফিট',
+      description: 'আধুনিক ও আরামদায়ক ডিজাইনে তৈরি মেট্রিক্স লাইফস্টাইল কালেকশন।',
+      image: '/images/prod-polo.jpg',
+      customImageUrl: '',
+      stock: 25,
+      sizes: ['S', 'M', 'L', 'XL'],
+      hangingRack: true,
+      featured: false,
+    });
+    setProductModalOpen(true);
+  };
+
+  const openEditProductModal = (p: Product) => {
+    setEditingProduct(p);
+    const isPreset = IMAGE_PRESETS.some((x) => x.value === p.image);
+    setFormState({
+      name: p.name,
+      subtitle: p.subtitle,
+      category: p.category,
+      price: p.price,
+      comparePrice: p.comparePrice || 0,
+      badge: p.badge || '',
+      fabric: p.fabric,
+      fit: p.fit,
+      description: p.description,
+      image: isPreset ? p.image : IMAGE_PRESETS[0].value,
+      customImageUrl: isPreset ? '' : p.image,
+      stock: p.stock,
+      sizes: p.sizes,
+      hangingRack: p.hangingRack !== false,
+      featured: !!p.featured,
+    });
+    setProductModalOpen(true);
+  };
+
+  const handleSaveProduct = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formState.name.trim()) return;
+    const finalImage = formState.customImageUrl.trim() || formState.image;
+    if (editingProduct) {
+      onUpdateProduct({
+        ...editingProduct,
+        name: formState.name.trim(),
+        subtitle: formState.subtitle.trim() || getCategoryLabel(formState.category, lang),
+        category: formState.category,
+        price: Number(formState.price),
+        comparePrice: Number(formState.comparePrice) || undefined,
+        badge: formState.badge.trim() || undefined,
+        fabric: formState.fabric.trim(),
+        fit: formState.fit.trim(),
+        description: formState.description.trim(),
+        image: finalImage,
+        stock: Number(formState.stock),
+        sizes: formState.sizes.length ? formState.sizes : ['M', 'L'],
+        hangingRack: formState.hangingRack,
+        featured: formState.featured,
+      });
+    } else {
+      onAddProduct({
+        id: `mx-p-${Date.now().toString().slice(-4)}`,
+        name: formState.name.trim(),
+        subtitle: formState.subtitle.trim() || getCategoryLabel(formState.category, lang),
+        category: formState.category,
+        price: Number(formState.price),
+        comparePrice: Number(formState.comparePrice) || undefined,
+        badge: formState.badge.trim() || undefined,
+        fabric: formState.fabric.trim(),
+        fit: formState.fit.trim(),
+        description: formState.description.trim(),
+        image: finalImage,
+        sizes: formState.sizes.length ? formState.sizes : ['M', 'L'],
+        colors: [
+          { name: 'পাইন গ্রিন', hex: '#14332b' },
+          { name: 'ব্ল্যাক', hex: '#1f2421' },
+        ],
+        stock: Number(formState.stock),
+        hangingRack: formState.hangingRack,
+        featured: formState.featured,
+        soldCount: 0,
+        rating: 5.0,
+        createdAt: new Date().toISOString().slice(0, 10),
+      });
+    }
+    setProductModalOpen(false);
+  };
+
+  const handleQuickStock = (p: Product, delta: number) => {
+    onUpdateProduct({ ...p, stock: Math.max(0, p.stock + delta) });
+  };
+
+  const toggleSize = (sz: ProductSize) => {
+    setFormState((prev) => ({
+      ...prev,
+      sizes: prev.sizes.includes(sz) ? prev.sizes.filter((s) => s !== sz) : [...prev.sizes, sz],
+    }));
+  };
+
+  const handleAddDropSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!dropTitle.trim() || !dropDay.trim()) return;
+    onAddDrop({
+      id: `dr-${Date.now().toString().slice(-4)}`,
+      day: dropDay.trim(),
+      month: dropMonth.trim(),
+      title: dropTitle.trim(),
+      tag: dropTag.trim() || 'নতুন',
+      category: dropCat,
+      description: dropDesc.trim() || 'মেট্রিক্স লাইফস্টাইলের নতুন আপডেট।',
+      image: dropImg,
+    });
+    setDropDay('');
+    setDropTitle('');
+    setDropDesc('');
+  };
+
+  const handleAddCoupon = (e: React.FormEvent) => {
+    e.preventDefault();
+    const code = couponCode.trim().toUpperCase();
+    if (!code) return;
+    if (settings.coupons.some((c) => c.code.toUpperCase() === code)) return;
+    const nextCoupon: CouponCode = {
+      code,
+      percent: Math.min(90, Math.max(1, Number(couponPercent))),
+      minOrder: Math.max(0, Number(couponMinOrder)),
+      active: true,
+    };
+    const nextSettings = { ...settings, coupons: [nextCoupon, ...settings.coupons] };
+    onUpdateSettings(nextSettings);
+    setSettingsDraft(nextSettings);
+    setCouponCode('');
+  };
+
+  const handleToggleCoupon = (code: string) => {
+    const nextSettings = {
+      ...settings,
+      coupons: settings.coupons.map((c) => (c.code === code ? { ...c, active: !c.active } : c)),
+    };
+    onUpdateSettings(nextSettings);
+    setSettingsDraft(nextSettings);
+  };
+
+  const handleDeleteCoupon = (code: string) => {
+    const nextSettings = {
+      ...settings,
+      coupons: settings.coupons.filter((c) => c.code !== code),
+    };
+    onUpdateSettings(nextSettings);
+    setSettingsDraft(nextSettings);
+  };
+
+  const handleExportOrdersCSV = () => {
+    const headers = ['Order ID', 'Customer', 'Phone', 'City', 'Payment', 'Total (BDT)', 'Status', 'Date'];
+    const source = filteredOrders.length ? filteredOrders : orders;
+    const rows = source.map((o) => [
+      o.id,
+      `"${o.customerName.replace(/"/g, '""')}"`,
+      o.phone,
+      `"${o.city}"`,
+      o.paymentMethod,
+      o.total,
+      o.status,
+      o.createdAt,
+    ]);
+    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `metrix-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleSaveSettings = (e: React.FormEvent) => {
+    e.preventDefault();
+    onUpdateSettings({ ...settingsDraft, coupons: settings.coupons });
+    setSavedNotice(true);
+    setTimeout(() => setSavedNotice(false), 2500);
+  };
+
+  /* ======================= LOGIN GATE ======================= */
+  if (!authed) {
+    return (
+      <div className="min-h-screen bg-forest-950 bg-dark-grid flex items-center justify-center p-4">
+        <div className="w-full max-w-md bg-white rounded-[28px] shadow-2xl overflow-hidden">
+          <div className="bg-forest-900 p-7 text-center text-white">
+            <div className="inline-block mb-3">
+              <BrandLogo variant="light" />
+            </div>
+            <h2 className="font-display text-2xl font-bold mt-2">
+              {isEn ? 'Admin Control Center' : 'অ্যাডমিন কন্ট্রোল প্যানেল'}
+            </h2>
+            <p className="text-xs text-canvas-300/75 mt-1">
+              {isEn ? 'Manage products, orders, coupons & settings' : 'পণ্য, অর্ডার, কুপন ও স্টোর পরিচালনা করুন'}
+            </p>
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const matchedAdmin = users.find(
+                (u) =>
+                  u.role === 'admin' &&
+                  u.email.toLowerCase() === email.trim().toLowerCase() &&
+                  u.password === password
+              );
+              if (!matchedAdmin) {
+                setLoginError(isEn ? 'Invalid admin email or password.' : 'সঠিক অ্যাডমিন ইমেইল অথবা পাসওয়ার্ড দিন।');
+                return;
+              }
+              setLoginError('');
+              setAuthed(true);
+            }}
+            className="p-7 space-y-4"
+          >
+            {loginError && (
+              <div className="px-3.5 py-2.5 rounded-xl bg-crimson-500/10 border border-crimson-500/30 text-crimson-600 text-xs font-medium">
+                {loginError}
+              </div>
+            )}
+            <div>
+              <label className="block text-xs font-bold text-forest-900 mb-1">
+                {isEn ? 'Email' : 'ইমেইল'}
+              </label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full h-11 px-4 rounded-xl border border-canvas-300 text-sm focus:outline-none focus:border-forest-900"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-forest-900 mb-1">
+                {isEn ? 'Password' : 'পাসওয়ার্ড'}
+              </label>
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full h-11 px-4 rounded-xl border border-canvas-300 text-sm focus:outline-none focus:border-forest-900"
+              />
+            </div>
+            <div className="bg-canvas-100 rounded-xl p-3 text-xs text-forest-700 flex items-center gap-2">
+              <Lock className="h-4 w-4 text-gold-600 shrink-0" />
+              <span>
+                {isEn ? 'Demo credentials are pre-filled. Click to enter.' : 'ডেমো অ্যাক্সেস প্রি-ফিল করা আছে—সরাসরি লগইন করুন।'}
+              </span>
+            </div>
+            <button
+              type="submit"
+              className="w-full h-12 rounded-full bg-gold-400 hover:bg-gold-500 text-forest-950 font-display font-bold text-base transition-colors"
+            >
+              {isEn ? 'Enter Dashboard' : 'ড্যাশবোর্ডে প্রবেশ করুন'}
+            </button>
+            <button
+              type="button"
+              onClick={onExitAdmin}
+              className="w-full py-2 text-xs text-forest-600 hover:text-crimson-600 inline-flex items-center justify-center gap-1"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              {isEn ? 'Back to Storefront' : 'স্টোরফ্রন্টে ফিরে যান'}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  const filteredProducts = products.filter((p) => {
+    const q = productSearch.trim().toLowerCase();
+    return (
+      !q ||
+      p.name.toLowerCase().includes(q) ||
+      getCategoryLabel(p.category, lang).toLowerCase().includes(q)
+    );
+  });
+
+  const availableOrderMonths = useMemo(() => {
+    const set = new Set<string>();
+    orders.forEach((o) => {
+      if (o.createdAt && o.createdAt.length >= 7) {
+        set.add(o.createdAt.slice(0, 7));
+      }
+    });
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [orders]);
+
+  const formatMonthLabel = (ym: string) => {
+    const [year, month] = ym.split('-');
+    const date = new Date(Number(year), Number(month) - 1, 1);
+    if (isEn) {
+      return date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    }
+    const bnMonths = [
+      'জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন',
+      'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর',
+    ];
+    return `${bnMonths[Number(month) - 1] || month} ${toBnNumber(year)}`;
+  };
+
+  const filteredOrders = orders.filter((o) => {
+    const stMatch = orderFilter === 'all' || o.status === orderFilter;
+    const monthMatch = orderMonthFilter === 'all' || (o.createdAt || '').startsWith(orderMonthFilter);
+    const q = orderSearch.trim().toLowerCase();
+    const textMatch =
+      !q ||
+      o.id.toLowerCase().includes(q) ||
+      o.customerName.toLowerCase().includes(q) ||
+      o.phone.toLowerCase().includes(q);
+    return stMatch && monthMatch && textMatch;
+  });
+
+  const filteredOrdersRevenue = filteredOrders
+    .filter((o) => o.status !== 'cancelled')
+    .reduce((sum, o) => sum + o.total, 0);
+
+  const filteredCustomers = users
+    .filter((u) => u.role === 'customer')
+    .filter((u) => {
+      const q = customerSearch.trim().toLowerCase();
+      return !q || u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q) || u.phone.includes(q);
+    });
+
+  const categoryRevenue = Object.entries(
+    products.reduce<Record<string, number>>((acc, p) => {
+      acc[p.category] = (acc[p.category] || 0) + p.soldCount * p.price;
+      return acc;
+    }, {})
+  )
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5);
+  const maxCatRev = Math.max(...categoryRevenue.map((c) => c[1]), 1);
+
+  const navItems: { id: AdminTab; label: string; icon: React.FC<{ className?: string }>; badge?: number }[] = [
+    { id: 'overview', label: isEn ? 'Overview' : 'ওভারভিউ', icon: LayoutDashboard },
+    { id: 'products', label: isEn ? 'Products' : 'পণ্যসমূহ', icon: Package, badge: products.length },
+    { id: 'orders', label: isEn ? 'Orders' : 'অর্ডারসমূহ', icon: ShoppingCart, badge: orders.length },
+    { id: 'customers', label: isEn ? 'Customers' : 'গ্রাহকসমূহ', icon: Users, badge: stats.customerCount },
+    { id: 'coupons', label: isEn ? 'Coupons & Offers' : 'কুপন ও অফার', icon: Tag, badge: settings.coupons.length },
+    { id: 'slider', label: isEn ? 'Hero Slider' : 'হিরো স্লাইডার', icon: ImageIcon, badge: heroSlides.length },
+    { id: 'popup', label: isEn ? 'Popup Control' : 'পপ-আপ কন্ট্রোল', icon: MessageSquare },
+    { id: 'drops', label: isEn ? 'Drops & Events' : 'ড্রপ ও ইভেন্ট', icon: Calendar, badge: drops.length },
+    { id: 'settings', label: isEn ? 'Store Settings' : 'স্টোর সেটিংস', icon: Settings },
+  ];
+
+  return (
+    <div className="min-h-screen bg-canvas-100 flex flex-col lg:flex-row">
+      {/* Dark Pine Sidebar */}
+      <aside className="w-full lg:w-[270px] bg-forest-900 text-white shrink-0 flex flex-col justify-between">
+        <div>
+          <div className="px-5 py-5 border-b border-white/10 flex items-center justify-between gap-2">
+            <div>
+              <BrandLogo variant="light" compact />
+              <p className="text-[11px] text-gold-300/80 mt-2">
+                {isEn ? 'Admin Control Center' : 'অ্যাডমিন কন্ট্রোল সেন্টার'}
+              </p>
+            </div>
+            <button
+              onClick={onToggleLang}
+              className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-gold-400 hover:text-forest-950 text-[11px] font-bold transition-colors"
+            >
+              {isEn ? 'বাংলা' : 'EN'}
+            </button>
+          </div>
+          <nav className="p-3 flex lg:flex-col gap-1.5 overflow-x-auto no-scrollbar">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => setTab(item.id)}
+                  className={`flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl text-sm font-display font-bold whitespace-nowrap transition-all ${
+                    active
+                      ? 'bg-gold-400 text-forest-950 shadow-sm'
+                      : 'text-canvas-200/80 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <span className="flex items-center gap-3">
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </span>
+                  {item.badge !== undefined && (
+                    <span
+                      className={`text-[10px] px-2 py-0.5 rounded-full font-sans font-bold ${
+                        active ? 'bg-forest-950/15 text-forest-950' : 'bg-white/10 text-gold-300'
+                      }`}
+                    >
+                      {isEn ? item.badge : toBnNumber(item.badge)}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="p-4 border-t border-white/10 hidden lg:flex flex-col gap-2">
+          <button
+            onClick={onExitAdmin}
+            className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-gold-300 font-display font-bold text-sm transition-colors"
+          >
+            <ExternalLink className="h-4 w-4" />
+            {isEn ? 'View Live Store' : 'লাইভ স্টোর দেখুন'}
+          </button>
+          <button
+            onClick={() => setAuthed(false)}
+            className="w-full flex items-center justify-center gap-2 py-2 rounded-xl text-xs text-canvas-300/70 hover:text-white"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            {isEn ? 'Sign Out' : 'লগআউট'}
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <main className="flex-1 min-w-0 p-4 sm:p-8 overflow-x-hidden">
+        {/* Top Mobile Actions */}
+        <div className="flex lg:hidden items-center justify-between mb-4">
+          <button
+            onClick={onExitAdmin}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-forest-900 bg-white px-3 py-1.5 rounded-full border border-canvas-200"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" /> {isEn ? 'Store' : 'স্টোর'}
+          </button>
+          <button onClick={() => setAuthed(false)} className="text-xs text-crimson-600 font-bold">
+            {isEn ? 'Logout' : 'লগআউট'}
+          </button>
+        </div>
+
+        {/* ===================== OVERVIEW ===================== */}
+        {tab === 'overview' && (
+          <div className="space-y-6 animate-hero-up">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h1 className="font-display text-3xl font-bold text-forest-900">
+                  {isEn ? 'Dashboard Overview' : 'ড্যাশবোর্ড ওভারভিউ'}
+                </h1>
+                <p className="text-sm text-forest-600">
+                  {isEn
+                    ? 'Full real-time control of Metrix Lifestyle'
+                    : 'মেট্রিক্স লাইফস্টাইলের সম্পূর্ণ লাইভ বিক্রয় ও অর্ডার সারসংক্ষেপ'}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  onClick={handleExportOrdersCSV}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-white border border-canvas-300 hover:border-forest-900 text-forest-900 font-display font-bold text-xs"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  {isEn ? 'Export CSV' : 'CSV এক্সপোর্ট'}
+                </button>
+                <button
+                  onClick={openNewProductModal}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-crimson-500 hover:bg-crimson-600 text-white font-display font-bold text-sm"
+                >
+                  <Plus className="h-4 w-4" />
+                  {isEn ? 'Add Product' : 'নতুন পণ্য যোগ'}
+                </button>
+              </div>
+            </div>
+
+            {/* KPI Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+              <div className="bg-gradient-to-br from-forest-900 to-forest-800 text-white rounded-2xl p-5 shadow-md">
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-xs text-canvas-300/80">
+                    {isEn ? 'Total Revenue' : 'মোট বিক্রয় (রেভিনিউ)'}
+                  </span>
+                  <TrendingUp className="h-4 w-4 text-gold-400" />
+                </div>
+                <p className="font-display text-3xl font-bold text-gold-300">
+                  {formatTaka(stats.revenue)}
+                </p>
+                <p className="text-[11px] text-emerald-300 mt-1">
+                  {isEn ? `Avg order: ` : 'গড় অর্ডার: '}
+                  {formatTaka(stats.avgOrder)}
+                </p>
+              </div>
+
+              <div className="bg-white rounded-2xl p-5 border border-canvas-200 shadow-card">
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-xs text-forest-600">{isEn ? 'Total Orders' : 'মোট অর্ডার'}</span>
+                  <ShoppingCart className="h-4 w-4 text-forest-700" />
+                </div>
+                <p className="font-display text-3xl font-bold text-forest-900">
+                  {isEn ? stats.totalOrders : toBnNumber(stats.totalOrders)}
+                </p>
+                <p className="text-[11px] text-gold-600 mt-1">
+                  {isEn ? `Pending: ${stats.pendingCount}` : `পেন্ডিং: ${toBnNumber(stats.pendingCount)} টি`}
+                </p>
+              </div>
+
+              <div className="bg-white rounded-2xl p-5 border border-canvas-200 shadow-card">
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-xs text-forest-600">{isEn ? 'Customers' : 'নিবন্ধিত গ্রাহক'}</span>
+                  <Users className="h-4 w-4 text-forest-700" />
+                </div>
+                <p className="font-display text-3xl font-bold text-forest-900">
+                  {isEn ? stats.customerCount : toBnNumber(stats.customerCount)}
+                </p>
+                <p className="text-[11px] text-forest-600/80 mt-1">
+                  {isEn ? `Active products: ${products.length}` : `সক্রিয় পণ্য: ${toBnNumber(products.length)} টি`}
+                </p>
+              </div>
+
+              <div className="bg-white rounded-2xl p-5 border border-canvas-200 shadow-card">
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-xs text-forest-600">{isEn ? 'Low Stock Alerts' : 'লো স্টক অ্যালার্ট'}</span>
+                  <AlertTriangle className="h-4 w-4 text-crimson-500" />
+                </div>
+                <p className="font-display text-3xl font-bold text-crimson-600">
+                  {isEn ? stats.lowStockCount : toBnNumber(stats.lowStockCount)}
+                </p>
+                <p className="text-[11px] text-forest-600/80 mt-1">
+                  {isEn ? '8 or fewer items left' : '৮টির কম স্টক রয়েছে'}
+                </p>
+              </div>
+            </div>
+
+            {/* Order Status Breakdown Strip */}
+            <div className="bg-white rounded-2xl border border-canvas-200 p-5 shadow-card">
+              <h3 className="font-display text-lg font-bold text-forest-900 mb-3">
+                {isEn ? 'Order Status Breakdown' : 'অর্ডার স্ট্যাটাস বিভাজন'}
+              </h3>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                {(['pending', 'confirmed', 'shipped', 'delivered', 'cancelled'] as OrderStatus[]).map((st) => {
+                  const count = orders.filter((o) => o.status === st).length;
+                  return (
+                    <button
+                      key={st}
+                      onClick={() => {
+                        setOrderFilter(st);
+                        setTab('orders');
+                      }}
+                      className={`p-3 rounded-xl border text-left hover:shadow-sm transition-all ${ORDER_STATUS_META[st].badgeClass}`}
+                    >
+                      <p className="text-[11px] font-bold opacity-85">{ORDER_STATUS_META[st].label}</p>
+                      <p className="font-display text-2xl font-bold mt-0.5">
+                        {isEn ? count : toBnNumber(count)}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Chart + Recent Orders */}
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+              <div className="xl:col-span-5 bg-white rounded-2xl p-6 border border-canvas-200 shadow-card">
+                <h3 className="font-display text-xl font-bold text-forest-900 mb-5">
+                  {isEn ? 'Sales by Category' : 'ক্যাটাগরি অনুযায়ী বিক্রয়'}
+                </h3>
+                <div className="space-y-4">
+                  {categoryRevenue.map(([cat, val]) => {
+                    const pct = Math.max(8, Math.round((val / maxCatRev) * 100));
+                    return (
+                      <div key={cat}>
+                        <div className="flex justify-between text-xs mb-1.5">
+                          <span className="font-medium text-forest-900">{getCategoryLabel(cat, lang)}</span>
+                          <span className="font-display font-bold text-crimson-600">{formatTaka(val)}</span>
+                        </div>
+                        <div className="h-2.5 w-full rounded-full bg-canvas-100 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-forest-900 to-gold-500 transition-all duration-500"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="xl:col-span-7 bg-white rounded-2xl p-6 border border-canvas-200 shadow-card overflow-x-auto">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="font-display text-xl font-bold text-forest-900">
+                    {isEn ? 'Recent Orders' : 'সাম্প্রতিক অর্ডার'}
+                  </h3>
+                  <button
+                    onClick={() => setTab('orders')}
+                    className="text-xs font-bold text-crimson-600 hover:underline"
+                  >
+                    {isEn ? 'View All →' : 'সব দেখুন →'}
+                  </button>
+                </div>
+                <table className="w-full text-sm text-left min-w-[460px]">
+                  <thead className="text-xs text-forest-600 border-b border-canvas-200">
+                    <tr>
+                      <th className="pb-2.5">{isEn ? 'ID' : 'আইডি'}</th>
+                      <th className="pb-2.5">{isEn ? 'Customer' : 'গ্রাহক'}</th>
+                      <th className="pb-2.5">{isEn ? 'Total' : 'মোট'}</th>
+                      <th className="pb-2.5">{isEn ? 'Status' : 'অবস্থা'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-canvas-100">
+                    {orders.slice(0, 5).map((o) => (
+                      <tr key={o.id} className="hover:bg-canvas-50">
+                        <td className="py-3 font-bold text-forest-900">{o.id}</td>
+                        <td className="py-3">
+                          <p className="font-medium text-forest-900">{o.customerName}</p>
+                          <p className="text-[11px] text-forest-600">{o.city}</p>
+                        </td>
+                        <td className="py-3 font-display font-bold text-crimson-600">{formatTaka(o.total)}</td>
+                        <td className="py-3">
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${ORDER_STATUS_META[o.status].badgeClass}`}
+                          >
+                            {ORDER_STATUS_META[o.status].label}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ===================== PRODUCTS CRUD ===================== */}
+        {tab === 'products' && (
+          <div className="space-y-5 animate-hero-up">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h1 className="font-display text-3xl font-bold text-forest-900">
+                  {isEn ? 'Products Manager' : 'পণ্য ব্যবস্থাপনা'}
+                </h1>
+                <p className="text-sm text-forest-600">
+                  {isEn
+                    ? 'Add, edit, adjust stock, or toggle products on the storefront hanger rack'
+                    : 'এখানে যেকোনো পরিবর্তন সাথে সাথে মূল ওয়েবসাইটে আপডেট হবে'}
+                </p>
+              </div>
+              <button
+                onClick={openNewProductModal}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-forest-900 hover:bg-crimson-500 text-gold-300 hover:text-white font-display font-bold text-sm transition-colors"
+              >
+                <Plus className="h-4 w-4" /> {isEn ? 'Add Product' : 'নতুন পণ্য যোগ'}
+              </button>
+            </div>
+
+            <div className="relative max-w-sm">
+              <Search className="h-4 w-4 text-forest-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                value={productSearch}
+                onChange={(e) => setProductSearch(e.target.value)}
+                placeholder={isEn ? 'Search products...' : 'পণ্য খুঁজুন...'}
+                className="w-full h-10 pl-10 pr-4 rounded-full bg-white border border-canvas-300 text-sm focus:outline-none focus:border-forest-900"
+              />
+            </div>
+
+            <div className="bg-white rounded-2xl border border-canvas-200 shadow-card overflow-x-auto">
+              <table className="w-full text-sm text-left min-w-[760px]">
+                <thead className="bg-canvas-100 text-xs font-display font-bold text-forest-900 border-b border-canvas-200">
+                  <tr>
+                    <th className="py-3.5 px-4">{isEn ? 'Product' : 'পণ্য'}</th>
+                    <th className="py-3.5 px-4">{isEn ? 'Category' : 'ক্যাটাগরি'}</th>
+                    <th className="py-3.5 px-4">{isEn ? 'Price' : 'মূল্য'}</th>
+                    <th className="py-3.5 px-4">{isEn ? 'Quick Stock' : 'স্টক'}</th>
+                    <th className="py-3.5 px-4">{isEn ? 'Hanger' : 'হ্যাংগার'}</th>
+                    <th className="py-3.5 px-4 text-right">{isEn ? 'Actions' : 'অ্যাকশন'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-canvas-100">
+                  {filteredProducts.map((p) => (
+                    <tr key={p.id} className="hover:bg-canvas-50">
+                      <td className="py-3 px-4 flex items-center gap-3">
+                        <img
+                          src={p.image}
+                          alt={p.name}
+                          className="h-12 w-10 rounded-lg object-cover border border-canvas-200 shrink-0"
+                        />
+                        <div>
+                          <p className="font-display font-bold text-base text-forest-900">{p.name}</p>
+                          <p className="text-[11px] text-forest-600">{p.subtitle}</p>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">{getCategoryLabel(p.category, lang)}</td>
+                      <td className="py-3 px-4 font-display font-bold text-crimson-600">
+                        {formatTaka(p.price)}
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="inline-flex items-center gap-1.5 bg-canvas-100 rounded-full p-0.5 border border-canvas-200">
+                          <button
+                            onClick={() => handleQuickStock(p, -1)}
+                            className="h-6 w-6 rounded-full hover:bg-white flex items-center justify-center"
+                          >
+                            <Minus className="h-3 w-3" />
+                          </button>
+                          <span
+                            className={`px-2 text-xs font-bold ${
+                              p.stock <= 8 ? 'text-crimson-600' : 'text-emerald-700'
+                            }`}
+                          >
+                            {isEn ? p.stock : toBnNumber(p.stock)}
+                          </span>
+                          <button
+                            onClick={() => handleQuickStock(p, 1)}
+                            className="h-6 w-6 rounded-full hover:bg-white flex items-center justify-center"
+                          >
+                            <Plus className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <button
+                          onClick={() =>
+                            onUpdateProduct({ ...p, hangingRack: p.hangingRack === false })
+                          }
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                            p.hangingRack !== false
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-canvas-100 text-forest-600'
+                          }`}
+                        >
+                          {p.hangingRack !== false ? (isEn ? 'Shown' : '✓ যুক্ত') : isEn ? 'Hidden' : 'বন্ধ'}
+                        </button>
+                      </td>
+                      <td className="py-3 px-4 text-right space-x-1.5">
+                        <button
+                          onClick={() => openEditProductModal(p)}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-canvas-100 hover:bg-forest-900 hover:text-gold-300 transition-colors"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          onClick={() => onDeleteProduct(p.id)}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-canvas-100 hover:bg-crimson-500 hover:text-white transition-colors"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* ===================== ORDERS ===================== */}
+        {tab === 'orders' && (
+          <div className="space-y-5 animate-hero-up">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h1 className="font-display text-3xl font-bold text-forest-900">
+                  {isEn ? 'Orders Manager' : 'অর্ডার ব্যবস্থাপনা'}
+                </h1>
+                <p className="text-sm text-forest-600">
+                  {isEn ? 'Search, update status, print invoices & export CSV' : 'কাস্টমার অর্ডারের অবস্থা আপডেট, প্রিন্ট ও এক্সপোর্ট করুন'}
+                </p>
+              </div>
+              <button
+                onClick={handleExportOrdersCSV}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-forest-900 text-gold-300 font-display font-bold text-xs self-start sm:self-auto"
+              >
+                <Download className="h-4 w-4" />
+                {isEn ? 'Export Orders CSV' : 'অর্ডার CSV ডাউনলোড'}
+              </button>
+            </div>
+
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="flex items-center gap-2 flex-wrap">
+                {(['all', 'pending', 'confirmed', 'shipped', 'delivered', 'cancelled'] as const).map(
+                  (st) => (
+                    <button
+                      key={st}
+                      onClick={() => setOrderFilter(st)}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-display font-bold transition-colors ${
+                        orderFilter === st
+                          ? 'bg-forest-900 text-gold-300'
+                          : 'bg-white border border-canvas-200 text-forest-700'
+                      }`}
+                    >
+                      {st === 'all' ? (isEn ? 'All' : 'সব অর্ডার') : ORDER_STATUS_META[st].label}
+                    </button>
+                  )
+                )}
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <select
+                  value={orderMonthFilter}
+                  onChange={(e) => setOrderMonthFilter(e.target.value)}
+                  className="h-9 px-3.5 rounded-full bg-white border border-canvas-300 text-xs font-bold text-forest-900 focus:outline-none focus:border-forest-900"
+                >
+                  <option value="all">{isEn ? 'All Months' : 'সব মাস'}</option>
+                  {availableOrderMonths.map((ym) => (
+                    <option key={ym} value={ym}>
+                      {formatMonthLabel(ym)}
+                    </option>
+                  ))}
+                </select>
+                <div className="relative w-full sm:w-56">
+                  <Search className="h-4 w-4 text-forest-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    value={orderSearch}
+                    onChange={(e) => setOrderSearch(e.target.value)}
+                    placeholder={isEn ? 'Search ID / phone...' : 'আইডি বা ফোন খুঁজুন...'}
+                    className="w-full h-9 pl-9 pr-3 rounded-full bg-white border border-canvas-300 text-xs focus:outline-none focus:border-forest-900"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {orderMonthFilter !== 'all' && (
+              <div className="bg-forest-900 text-white rounded-2xl px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span>
+                  <strong className="text-gold-300">{formatMonthLabel(orderMonthFilter)}</strong> —{' '}
+                  {isEn
+                    ? `${filteredOrders.length} orders found`
+                    : `${toBnNumber(filteredOrders.length)}টি অর্ডার পাওয়া গেছে`}
+                </span>
+                <span className="font-display font-bold text-sm text-gold-300">
+                  {isEn ? 'Revenue: ' : 'মোট বিক্রয়: '}
+                  {formatTaka(filteredOrdersRevenue, lang)}
+                </span>
+              </div>
+            )}
+
+            <div className="bg-white rounded-2xl border border-canvas-200 shadow-card overflow-x-auto">
+              <table className="w-full text-sm text-left min-w-[760px]">
+                <thead className="bg-canvas-100 text-xs font-display font-bold text-forest-900 border-b border-canvas-200">
+                  <tr>
+                    <th className="py-3.5 px-4">{isEn ? 'Order ID' : 'আইডি'}</th>
+                    <th className="py-3.5 px-4">{isEn ? 'Customer & Phone' : 'গ্রাহক ও ফোন'}</th>
+                    <th className="py-3.5 px-4">{isEn ? 'Payment' : 'পেমেন্ট'}</th>
+                    <th className="py-3.5 px-4">{isEn ? 'Total' : 'মোট বিল'}</th>
+                    <th className="py-3.5 px-4">{isEn ? 'Status' : 'স্ট্যাটাস'}</th>
+                    <th className="py-3.5 px-4 text-right">{isEn ? 'Actions' : 'অ্যাকশন'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-canvas-100">
+                  {filteredOrders.map((order) => (
+                    <tr key={order.id} className="hover:bg-canvas-50">
+                      <td className="py-3 px-4 font-bold text-forest-900">{order.id}</td>
+                      <td className="py-3 px-4">
+                        <p className="font-medium text-forest-900">{order.customerName}</p>
+                        <p className="text-[11px] text-forest-600">
+                          {order.phone} · {order.city}
+                        </p>
+                      </td>
+                      <td className="py-3 px-4 text-xs uppercase font-bold text-forest-700">
+                        {order.paymentMethod === 'cod'
+                          ? 'COD'
+                          : order.paymentMethod === 'bkash'
+                          ? 'bKash'
+                          : 'Nagad'}
+                      </td>
+                      <td className="py-3 px-4 font-display font-bold text-crimson-600">
+                        {formatTaka(order.total)}
+                      </td>
+                      <td className="py-3 px-4">
+                        <select
+                          value={order.status}
+                          onChange={(e) =>
+                            onUpdateOrderStatus(order.id, e.target.value as OrderStatus)
+                          }
+                          className={`h-8 px-2.5 rounded-full border text-xs font-bold focus:outline-none ${ORDER_STATUS_META[order.status].badgeClass}`}
+                        >
+                          <option value="pending">পেন্ডিং</option>
+                          <option value="confirmed">কনফার্মড</option>
+                          <option value="shipped">শিপড</option>
+                          <option value="delivered">ডেলিভারড</option>
+                          <option value="cancelled">বাতিল</option>
+                        </select>
+                      </td>
+                      <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+                        <button
+                          onClick={() => setEmailModalOrder(order)}
+                          title={isEn ? 'Send confirmation email' : 'কনফার্মেশন ইমেইল পাঠান'}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold transition-colors ${
+                            order.confirmationEmailSent
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-gold-400/25 hover:bg-gold-400 text-forest-950'
+                          }`}
+                        >
+                          <Mail className="h-3.5 w-3.5" />
+                          {order.confirmationEmailSent
+                            ? isEn
+                              ? 'Sent'
+                              : 'পাঠানো হয়েছে'
+                            : isEn
+                            ? 'Email'
+                            : 'ইমেইল'}
+                        </button>
+                        <button
+                          onClick={() => setSelectedOrder(order)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-canvas-100 hover:bg-forest-900 hover:text-gold-300 text-xs font-bold transition-colors"
+                        >
+                          <Eye className="h-3.5 w-3.5" /> {isEn ? 'View' : 'দেখুন'}
+                        </button>
+                        <button
+                          onClick={() => onDeleteOrder(order.id)}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-canvas-100 hover:bg-crimson-500 hover:text-white transition-colors"
+                          title={isEn ? 'Delete order' : 'অর্ডার মুছুন'}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* ===================== CUSTOMERS ===================== */}
+        {tab === 'customers' && (
+          <div className="space-y-5 animate-hero-up">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h1 className="font-display text-3xl font-bold text-forest-900">
+                  {isEn ? 'Customers Directory' : 'গ্রাহক তালিকা'}
+                </h1>
+                <p className="text-sm text-forest-600">
+                  {isEn ? 'Registered shoppers and lifetime spend' : 'নিবন্ধিত সকল কাস্টমার এবং তাদের মোট অর্ডার ও খরচের হিসাব'}
+                </p>
+              </div>
+              <div className="relative w-full sm:w-64">
+                <Search className="h-4 w-4 text-forest-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  value={customerSearch}
+                  onChange={(e) => setCustomerSearch(e.target.value)}
+                  placeholder={isEn ? 'Search customer...' : 'গ্রাহক খুঁজুন...'}
+                  className="w-full h-10 pl-10 pr-4 rounded-full bg-white border border-canvas-300 text-sm focus:outline-none focus:border-forest-900"
+                />
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-canvas-200 shadow-card overflow-x-auto">
+              <table className="w-full text-sm text-left min-w-[680px]">
+                <thead className="bg-canvas-100 text-xs font-display font-bold text-forest-900 border-b border-canvas-200">
+                  <tr>
+                    <th className="py-3.5 px-4">{isEn ? 'Customer' : 'গ্রাহক'}</th>
+                    <th className="py-3.5 px-4">{isEn ? 'Email & Phone' : 'ইমেইল ও ফোন'}</th>
+                    <th className="py-3.5 px-4">{isEn ? 'City' : 'শহর'}</th>
+                    <th className="py-3.5 px-4">{isEn ? 'Orders' : 'অর্ডার সংখ্যা'}</th>
+                    <th className="py-3.5 px-4">{isEn ? 'Total Spent' : 'মোট খরচ'}</th>
+                    <th className="py-3.5 px-4 text-right">{isEn ? 'Action' : 'অ্যাকশন'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-canvas-100">
+                  {filteredCustomers.map((customer) => {
+                    const custOrders = orders.filter(
+                      (o) =>
+                        o.userId === customer.id ||
+                        o.phone.replace(/\D/g, '') === customer.phone.replace(/\D/g, '')
+                    );
+                    const totalSpent = custOrders
+                      .filter((o) => o.status !== 'cancelled')
+                      .reduce((s, o) => s + o.total, 0);
+                    return (
+                      <tr key={customer.id} className="hover:bg-canvas-50">
+                        <td className="py-3 px-4 flex items-center gap-3">
+                          <div className="h-9 w-9 rounded-full bg-forest-900 text-gold-300 font-display font-bold flex items-center justify-center shrink-0">
+                            {customer.name.slice(0, 1)}
+                          </div>
+                          <div>
+                            <p className="font-display font-bold text-forest-900">{customer.name}</p>
+                            <p className="text-[11px] text-forest-600">{customer.createdAt}</p>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <p className="text-forest-900">{customer.email}</p>
+                          <p className="text-[11px] text-forest-600">{customer.phone}</p>
+                        </td>
+                        <td className="py-3 px-4 text-forest-800">{customer.city}</td>
+                        <td className="py-3 px-4 font-bold text-forest-900">
+                          {isEn ? custOrders.length : toBnNumber(custOrders.length)}
+                        </td>
+                        <td className="py-3 px-4 font-display font-bold text-crimson-600">
+                          {formatTaka(totalSpent)}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <button
+                            onClick={() => onDeleteUser(customer.id)}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-canvas-100 hover:bg-crimson-500 hover:text-white transition-colors"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* ===================== COUPONS MANAGER ===================== */}
+        {tab === 'coupons' && (
+          <div className="space-y-6 animate-hero-up">
+            <div>
+              <h1 className="font-display text-3xl font-bold text-forest-900">
+                {isEn ? 'Coupons & Promo Codes' : 'কুপন ও প্রোমো কোড'}
+              </h1>
+              <p className="text-sm text-forest-600">
+                {isEn ? 'Create discount codes used live in checkout' : 'চেকআউটে ব্যবহারযোগ্য ডিসকাউন্ট কোড তৈরি ও নিয়ন্ত্রণ করুন'}
+              </p>
+            </div>
+
+            <form
+              onSubmit={handleAddCoupon}
+              className="bg-white rounded-2xl border border-canvas-200 p-5 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end"
+            >
+              <div>
+                <label className="block text-xs font-bold text-forest-900 mb-1">
+                  {isEn ? 'Code' : 'কোড'}
+                </label>
+                <input
+                  required
+                  value={couponCode}
+                  onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                  placeholder="EID20"
+                  className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm uppercase"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-forest-900 mb-1">
+                  {isEn ? 'Discount (%)' : 'ছাড় (%)'}
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={90}
+                  value={couponPercent}
+                  onChange={(e) => setCouponPercent(Number(e.target.value))}
+                  className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-forest-900 mb-1">
+                  {isEn ? 'Min Order (৳)' : 'ন্যূনতম অর্ডার (৳)'}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={couponMinOrder}
+                  onChange={(e) => setCouponMinOrder(Number(e.target.value))}
+                  className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                />
+              </div>
+              <button
+                type="submit"
+                className="h-10 rounded-xl bg-forest-900 hover:bg-crimson-500 text-gold-300 hover:text-white font-display font-bold text-sm transition-colors"
+              >
+                + {isEn ? 'Add Coupon' : 'কুপন যোগ করুন'}
+              </button>
+            </form>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {settings.coupons.map((c) => (
+                <div
+                  key={c.code}
+                  className="bg-white rounded-2xl border border-canvas-200 shadow-card p-5 flex items-center justify-between gap-4"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-display text-xl font-bold text-forest-900">{c.code}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          c.active ? 'bg-emerald-100 text-emerald-700' : 'bg-canvas-200 text-forest-600'
+                        }`}
+                      >
+                        {c.active ? (isEn ? 'Active' : 'চালু') : isEn ? 'Paused' : 'বন্ধ'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-crimson-600 font-bold mt-1">
+                      {isEn ? `${c.percent}% OFF` : `${toBnNumber(c.percent)}% ছাড়`} ·{' '}
+                      {isEn ? 'Min ' : 'ন্যূনতম '}
+                      {formatTaka(c.minOrder)}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => handleToggleCoupon(c.code)}
+                      className="px-3 py-1.5 rounded-full bg-canvas-100 hover:bg-forest-900 hover:text-gold-300 text-xs font-bold transition-colors"
+                    >
+                      {c.active ? (isEn ? 'Pause' : 'বন্ধ') : isEn ? 'Enable' : 'চালু'}
+                    </button>
+                    <button
+                      onClick={() => handleDeleteCoupon(c.code)}
+                      className="h-8 w-8 rounded-full hover:bg-crimson-500/10 text-crimson-600 flex items-center justify-center"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ===================== HERO SLIDER CONTROL ===================== */}
+        {tab === 'slider' && (
+          <div className="space-y-6 animate-hero-up">
+            <div>
+              <h1 className="font-display text-3xl font-bold text-forest-900">
+                {isEn ? 'Hero Slider Control' : 'হিরো স্লাইডার কন্ট্রোল'}
+              </h1>
+              <p className="text-sm text-forest-600">
+                {isEn
+                  ? 'Add, reorder, pause, or change homepage hero slider images & overlay darkness'
+                  : 'হোমপেজের হিরো স্লাইডার ছবি, শিরোনাম ও ওভারলে এখান থেকে নিয়ন্ত্রণ করুন'}
+              </p>
+            </div>
+
+            {/* Live Overlay Darkness Control */}
+            <div className="bg-white rounded-2xl border border-canvas-200 shadow-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h3 className="font-display font-bold text-base text-forest-900">
+                  {isEn ? 'Hero Image Overlay Darkness' : 'হিরো ইমেজ ওভারলে গাঢ়ত্ব'}
+                </h3>
+                <p className="text-xs text-forest-600">
+                  {isEn
+                    ? 'Lower value = brighter image, higher value = darker background for text'
+                    : 'কম মান = ছবি বেশি উজ্জ্বল দেখাবে, বেশি মান = লেখা বেশি স্পষ্ট হবে'}
+                </p>
+              </div>
+              <div className="flex items-center gap-3 w-full sm:w-72">
+                <input
+                  type="range"
+                  min={0}
+                  max={85}
+                  value={settings.heroOverlayOpacity ?? 35}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      ...settings,
+                      heroOverlayOpacity: Number(e.target.value),
+                    })
+                  }
+                  className="flex-1 accent-forest-900 cursor-pointer"
+                />
+                <span className="min-w-[46px] text-center px-2.5 py-1 rounded-full bg-forest-900 text-gold-300 text-xs font-bold">
+                  {settings.heroOverlayOpacity ?? 35}%
+                </span>
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleAddSlide}
+              className="bg-white rounded-2xl border border-canvas-200 shadow-card p-5 space-y-3"
+            >
+              <h3 className="font-display font-bold text-base text-forest-900">
+                {isEn ? 'Add New Slide' : 'নতুন স্লাইড যোগ করুন'}
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <input
+                  required
+                  value={slideTitle}
+                  onChange={(e) => setSlideTitle(e.target.value)}
+                  placeholder={isEn ? 'Main Headline *' : 'মূল শিরোনাম *'}
+                  className="h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                />
+                <input
+                  value={slideHighlight}
+                  onChange={(e) => setSlideHighlight(e.target.value)}
+                  placeholder={isEn ? 'Highlighted word (Red)' : 'হাইলাইট শব্দ (লাল)'}
+                  className="h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                />
+                <input
+                  value={slideEyebrow}
+                  onChange={(e) => setSlideEyebrow(e.target.value)}
+                  placeholder={isEn ? 'Top Eyebrow Text' : 'উপরের ছোট টেক্সট'}
+                  className="h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <select
+                  value={slideImage}
+                  onChange={(e) => setSlideImage(e.target.value)}
+                  className="h-10 px-2 rounded-xl border border-canvas-300 text-sm"
+                >
+                  {IMAGE_PRESETS.map((p) => (
+                    <option key={p.value} value={p.value}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  value={slideCustomUrl}
+                  onChange={(e) => setSlideCustomUrl(e.target.value)}
+                  placeholder={isEn ? 'Or Custom Image URL' : 'অথবা কাস্টম ইমেজ URL'}
+                  className="h-10 px-3 rounded-xl border border-canvas-300 text-sm sm:col-span-2"
+                />
+                <button
+                  type="submit"
+                  className="h-10 rounded-xl bg-forest-900 hover:bg-crimson-500 text-gold-300 hover:text-white font-display font-bold text-sm transition-colors"
+                >
+                  + {isEn ? 'Add Slide' : 'স্লাইড যোগ'}
+                </button>
+              </div>
+            </form>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {heroSlides.map((slide, idx) => (
+                <div
+                  key={slide.id}
+                  className="bg-white rounded-2xl border border-canvas-200 shadow-card overflow-hidden flex flex-col"
+                >
+                  <div className="relative h-40 bg-forest-900">
+                    <img
+                      src={slide.image}
+                      alt={slide.title}
+                      className="h-full w-full object-cover"
+                    />
+                    <span
+                      className={`absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                        slide.active
+                          ? 'bg-emerald-500 text-white'
+                          : 'bg-canvas-300 text-forest-900'
+                      }`}
+                    >
+                      {slide.active ? (isEn ? 'Active' : 'চালু') : isEn ? 'Hidden' : 'বন্ধ'}
+                    </span>
+                    <span className="absolute top-2.5 right-2.5 h-6 w-6 rounded-full bg-forest-950/70 text-gold-300 text-xs font-bold flex items-center justify-center">
+                      {idx + 1}
+                    </span>
+                  </div>
+                  <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                    <div>
+                      <p className="text-[11px] text-forest-600 truncate">{slide.eyebrow}</p>
+                      <h4 className="font-display font-bold text-lg text-forest-900 mt-0.5">
+                        {slide.title}{' '}
+                        <span className="text-crimson-600">{slide.highlight}</span>
+                      </h4>
+                    </div>
+                    <div className="flex items-center justify-between pt-2 border-t border-canvas-100">
+                      <div className="flex items-center gap-1">
+                        <button
+                          onClick={() => handleMoveSlide(idx, -1)}
+                          disabled={idx === 0}
+                          className="h-7 w-7 rounded-lg bg-canvas-100 hover:bg-forest-900 hover:text-gold-300 disabled:opacity-40 flex items-center justify-center"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleMoveSlide(idx, 1)}
+                          disabled={idx === heroSlides.length - 1}
+                          className="h-7 w-7 rounded-lg bg-canvas-100 hover:bg-forest-900 hover:text-gold-300 disabled:opacity-40 flex items-center justify-center"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => handleToggleSlide(slide.id)}
+                          className="px-3 py-1 rounded-full bg-canvas-100 hover:bg-forest-900 hover:text-gold-300 text-[11px] font-bold"
+                        >
+                          {slide.active ? (isEn ? 'Hide' : 'বন্ধ') : isEn ? 'Show' : 'চালু'}
+                        </button>
+                        <button
+                          onClick={() => handleDeleteSlide(slide.id)}
+                          disabled={heroSlides.length <= 1}
+                          className="h-7 w-7 rounded-full hover:bg-crimson-500/10 text-crimson-600 disabled:opacity-30 flex items-center justify-center"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ===================== POPUP CONTROL ===================== */}
+        {tab === 'popup' && (
+          <form onSubmit={handleSavePopup} className="max-w-3xl space-y-5 animate-hero-up">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h1 className="font-display text-3xl font-bold text-forest-900">
+                  {isEn ? 'Popup Offer Control' : 'পপ-আপ কন্ট্রোল'}
+                </h1>
+                <p className="text-sm text-forest-600">
+                  {isEn
+                    ? 'Control the promotional popup modal shown to visitors'
+                    : 'ভিজিটরদের জন্য দেখানো অফার পপ-আপ চালু/বন্ধ ও কাস্টমাইজ করুন'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onPreviewPopup}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-gold-400 hover:bg-gold-500 text-forest-950 font-display font-bold text-xs self-start sm:self-auto"
+              >
+                <Eye className="h-4 w-4" />
+                {isEn ? 'Preview Popup' : 'প্রিভিউ দেখুন'}
+              </button>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-canvas-200 shadow-card p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-canvas-100">
+                <label className="inline-flex items-center gap-2.5 cursor-pointer font-display font-bold text-forest-900">
+                  <input
+                    type="checkbox"
+                    checked={popupDraft.enabled}
+                    onChange={(e) => setPopupDraft({ ...popupDraft, enabled: e.target.checked })}
+                    className="h-4 w-4 accent-emerald-600 rounded"
+                  />
+                  {isEn ? 'Enable Promotional Popup' : 'পপ-আপ চালু রাখুন'}
+                </label>
+
+                <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-bold text-forest-700">
+                  <input
+                    type="checkbox"
+                    checked={popupDraft.showOncePerSession}
+                    onChange={(e) =>
+                      setPopupDraft({ ...popupDraft, showOncePerSession: e.target.checked })
+                    }
+                    className="accent-forest-900 rounded"
+                  />
+                  {isEn ? 'Show once per visit session' : 'এক ভিজিটে একবারই দেখাবে'}
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'Title (Bangla)' : 'শিরোনাম (বাংলা)'}
+                  </label>
+                  <input
+                    value={popupDraft.title}
+                    onChange={(e) => setPopupDraft({ ...popupDraft, title: e.target.value })}
+                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'Title (English)' : 'শিরোনাম (English)'}
+                  </label>
+                  <input
+                    value={popupDraft.titleEn}
+                    onChange={(e) => setPopupDraft({ ...popupDraft, titleEn: e.target.value })}
+                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'Description (Bangla)' : 'বিবরণ (বাংলা)'}
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={popupDraft.description}
+                    onChange={(e) => setPopupDraft({ ...popupDraft, description: e.target.value })}
+                    className="w-full p-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'Description (English)' : 'বিবরণ (English)'}
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={popupDraft.descriptionEn}
+                    onChange={(e) =>
+                      setPopupDraft({ ...popupDraft, descriptionEn: e.target.value })
+                    }
+                    className="w-full p-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'Promo Code' : 'প্রোমো কোড'}
+                  </label>
+                  <input
+                    value={popupDraft.couponCode}
+                    onChange={(e) =>
+                      setPopupDraft({ ...popupDraft, couponCode: e.target.value.toUpperCase() })
+                    }
+                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'Delay (Seconds)' : 'কত সেকেন্ড পর দেখাবে'}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={60}
+                    value={popupDraft.delaySeconds}
+                    onChange={(e) =>
+                      setPopupDraft({ ...popupDraft, delaySeconds: Number(e.target.value) })
+                    }
+                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'Image URL / Preset' : 'ছবি নির্বাচন'}
+                  </label>
+                  <select
+                    value={popupDraft.image}
+                    onChange={(e) => setPopupDraft({ ...popupDraft, image: e.target.value })}
+                    className="w-full h-10 px-2 rounded-xl border border-canvas-300 text-sm"
+                  >
+                    {IMAGE_PRESETS.map((img) => (
+                      <option key={img.value} value={img.value}>
+                        {img.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="pt-2 flex items-center gap-3">
+                <button
+                  type="submit"
+                  className="px-6 py-2.5 rounded-full bg-forest-900 hover:bg-crimson-500 text-gold-300 hover:text-white font-display font-bold text-sm transition-colors"
+                >
+                  {isEn ? 'Save Popup Settings' : 'পপ-আপ সেটিংস সংরক্ষণ'}
+                </button>
+                {popupSaved && (
+                  <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
+                    <CheckCircle2 className="h-4 w-4" />
+                    {isEn ? 'Saved!' : 'সংরক্ষিত হয়েছে!'}
+                  </span>
+                )}
+              </div>
+            </div>
+          </form>
+        )}
+
+        {/* ===================== DROPS & EVENTS ===================== */}
+        {tab === 'drops' && (
+          <div className="space-y-6 animate-hero-up">
+            <div>
+              <h1 className="font-display text-3xl font-bold text-forest-900">
+                {isEn ? 'Drops & Events' : 'ড্রপ ও ইভেন্ট'}
+              </h1>
+              <p className="text-sm text-forest-600">
+                {isEn ? 'Manage the upcoming calendar shown on homepage' : 'হোমপেজের আসন্ন ড্রপ ক্যালেন্ডার আপডেট করুন'}
+              </p>
+            </div>
+
+            <form
+              onSubmit={handleAddDropSubmit}
+              className="bg-white rounded-2xl border border-canvas-200 p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3"
+            >
+              <input
+                required
+                value={dropDay}
+                onChange={(e) => setDropDay(e.target.value)}
+                placeholder={isEn ? 'Day (e.g. 12)' : 'তারিখ (যেমন: ১২)'}
+                className="h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+              />
+              <input
+                value={dropMonth}
+                onChange={(e) => setDropMonth(e.target.value)}
+                placeholder={isEn ? 'Month' : 'মাস'}
+                className="h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+              />
+              <input
+                required
+                value={dropTitle}
+                onChange={(e) => setDropTitle(e.target.value)}
+                placeholder={isEn ? 'Event Title' : 'ইভেন্টের শিরোনাম'}
+                className="lg:col-span-2 h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+              />
+              <select
+                value={dropCat}
+                onChange={(e) => setDropCat(e.target.value as any)}
+                className="h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+              >
+                <option value="collection">{isEn ? 'New Drop' : 'নতুন ড্রপ'}</option>
+                <option value="offer">{isEn ? 'Offer' : 'অফার'}</option>
+                <option value="popup">{isEn ? 'Pop-up' : 'পপ-আপ'}</option>
+              </select>
+              <button
+                type="submit"
+                className="h-10 rounded-xl bg-forest-900 text-gold-300 font-display font-bold text-sm"
+              >
+                + {isEn ? 'Add' : 'যুক্ত করুন'}
+              </button>
+              <input
+                value={dropDesc}
+                onChange={(e) => setDropDesc(e.target.value)}
+                placeholder={isEn ? 'Short description...' : 'সংক্ষিপ্ত বিবরণ...'}
+                className="sm:col-span-2 lg:col-span-4 h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+              />
+              <select
+                value={dropImg}
+                onChange={(e) => setDropImg(e.target.value)}
+                className="sm:col-span-2 h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+              >
+                {IMAGE_PRESETS.map((img) => (
+                  <option key={img.value} value={img.value}>
+                    {img.label}
+                  </option>
+                ))}
+              </select>
+            </form>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {drops.map((d) => (
+                <div
+                  key={d.id}
+                  className="bg-white rounded-2xl border border-canvas-200 p-4 flex items-center gap-3.5"
+                >
+                  <img src={d.image} alt={d.title} className="h-16 w-16 rounded-xl object-cover shrink-0" />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-bold text-crimson-600">
+                      {d.day} {d.month}
+                    </p>
+                    <p className="font-display font-bold text-base text-forest-900 truncate">{d.title}</p>
+                  </div>
+                  <button
+                    onClick={() => onDeleteDrop(d.id)}
+                    className="h-8 w-8 rounded-lg hover:bg-crimson-500/10 text-crimson-600 flex items-center justify-center"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ===================== SETTINGS ===================== */}
+        {tab === 'settings' && (
+          <form onSubmit={handleSaveSettings} className="max-w-3xl space-y-5 animate-hero-up">
+            <div>
+              <h1 className="font-display text-3xl font-bold text-forest-900">
+                {isEn ? 'Store Settings & Content' : 'স্টোর সেটিংস ও লোকেশন'}
+              </h1>
+              <p className="text-sm text-forest-600">
+                {isEn
+                  ? 'Edit contact details, Google Maps link, delivery charges & brand info'
+                  : 'যোগাযোগ, গুগল ম্যাপ লিংক, ডেলিভারি চার্জ ও ব্র্যান্ড তথ্য পরিবর্তন করুন'}
+              </p>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-canvas-200 p-6 space-y-4 shadow-card">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'Brand Name' : 'ব্র্যান্ডের নাম'}
+                  </label>
+                  <input
+                    value={settingsDraft.brandName}
+                    onChange={(e) => setSettingsDraft({ ...settingsDraft, brandName: e.target.value })}
+                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'Hotline Numbers' : 'হটলাইন নম্বর'}
+                  </label>
+                  <input
+                    value={settingsDraft.phone}
+                    onChange={(e) => setSettingsDraft({ ...settingsDraft, phone: e.target.value })}
+                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'Email' : 'ইমেইল'}
+                  </label>
+                  <input
+                    value={settingsDraft.email}
+                    onChange={(e) => setSettingsDraft({ ...settingsDraft, email: e.target.value })}
+                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'Facebook Page URL' : 'ফেসবুক পেজ লিংক'}
+                  </label>
+                  <input
+                    value={settingsDraft.facebookUrl}
+                    onChange={(e) => setSettingsDraft({ ...settingsDraft, facebookUrl: e.target.value })}
+                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'Store Address' : 'দোকানের ঠিকানা'}
+                  </label>
+                  <input
+                    value={settingsDraft.address}
+                    onChange={(e) => setSettingsDraft({ ...settingsDraft, address: e.target.value })}
+                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'Google Maps URL' : 'গুগল ম্যাপস লিংক'}
+                  </label>
+                  <input
+                    value={settingsDraft.mapUrl}
+                    onChange={(e) => setSettingsDraft({ ...settingsDraft, mapUrl: e.target.value })}
+                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-canvas-100">
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'Inside Dhaka (৳)' : 'ঢাকায় ডেলিভারি (৳)'}
+                  </label>
+                  <input
+                    type="number"
+                    value={settingsDraft.dhakaDelivery}
+                    onChange={(e) =>
+                      setSettingsDraft({ ...settingsDraft, dhakaDelivery: Number(e.target.value) })
+                    }
+                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'Outside Dhaka (৳)' : 'ঢাকার বাইরে (৳)'}
+                  </label>
+                  <input
+                    type="number"
+                    value={settingsDraft.outsideDelivery}
+                    onChange={(e) =>
+                      setSettingsDraft({ ...settingsDraft, outsideDelivery: Number(e.target.value) })
+                    }
+                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'Free Delivery Min (৳)' : 'ফ্রি ডেলিভারি ন্যূনতম (৳)'}
+                  </label>
+                  <input
+                    type="number"
+                    value={settingsDraft.freeDeliveryMin}
+                    onChange={(e) =>
+                      setSettingsDraft({ ...settingsDraft, freeDeliveryMin: Number(e.target.value) })
+                    }
+                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <button
+                    type="submit"
+                    className="px-6 py-2.5 rounded-full bg-forest-900 hover:bg-crimson-500 text-gold-300 hover:text-white font-display font-bold text-sm transition-colors"
+                  >
+                    {isEn ? 'Save Settings' : 'সেটিংস সংরক্ষণ করুন'}
+                  </button>
+                  {savedNotice && (
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
+                      <CheckCircle2 className="h-4 w-4" />
+                      {isEn ? 'Saved!' : 'সংরক্ষিত হয়েছে!'}
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onResetAllData}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-crimson-500/30 text-crimson-600 hover:bg-crimson-500/10 text-xs font-bold transition-colors"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  {isEn ? 'Reset Demo Data' : 'ডেমো ডেটা রিসেট'}
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+      </main>
+
+      {/* ===================== PRODUCT MODAL ===================== */}
+      {productModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-forest-950/70 backdrop-blur-sm"
+          onClick={() => setProductModalOpen(false)}
+        >
+          <form
+            onSubmit={handleSaveProduct}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xl bg-white rounded-[26px] shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
+          >
+            <div className="px-6 py-4 bg-forest-900 text-white flex items-center justify-between">
+              <h3 className="font-display text-xl font-bold">
+                {editingProduct
+                  ? isEn
+                    ? 'Edit Product'
+                    : 'পণ্য আপডেট করুন'
+                  : isEn
+                  ? 'Add New Product'
+                  : 'নতুন পণ্য যোগ করুন'}
+              </h3>
+              <button type="button" onClick={() => setProductModalOpen(false)}>
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4 overflow-y-auto">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'Product Name *' : 'পণ্যের নাম *'}
+                  </label>
+                  <input
+                    required
+                    value={formState.name}
+                    onChange={(e) => setFormState({ ...formState, name: e.target.value })}
+                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'Subtitle' : 'সাবটাইটেল'}
+                  </label>
+                  <input
+                    value={formState.subtitle}
+                    onChange={(e) => setFormState({ ...formState, subtitle: e.target.value })}
+                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'Category' : 'ক্যাটাগরি'}
+                  </label>
+                  <select
+                    value={formState.category}
+                    onChange={(e) =>
+                      setFormState({ ...formState, category: e.target.value as CategorySlug })
+                    }
+                    className="w-full h-10 px-2 rounded-xl border border-canvas-300 text-sm"
+                  >
+                    {(['polo', 'tshirt', 'panjabi', 'shirt', 'hoodie', 'denim', 'women', 'accessories'] as CategorySlug[]).map((k) => (
+                      <option key={k} value={k}>
+                        {getCategoryLabel(k, lang)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'Price (৳)' : 'মূল্য (৳)'}
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    value={formState.price}
+                    onChange={(e) => setFormState({ ...formState, price: Number(e.target.value) })}
+                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'Stock' : 'স্টক'}
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    value={formState.stock}
+                    onChange={(e) => setFormState({ ...formState, stock: Number(e.target.value) })}
+                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'Preset Image' : 'ছবি নির্বাচন'}
+                  </label>
+                  <select
+                    value={formState.image}
+                    onChange={(e) => setFormState({ ...formState, image: e.target.value })}
+                    className="w-full h-10 px-2 rounded-xl border border-canvas-300 text-sm"
+                  >
+                    {IMAGE_PRESETS.map((p) => (
+                      <option key={p.value} value={p.value}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'Or Custom Image URL' : 'অথবা কাস্টম ছবির URL'}
+                  </label>
+                  <input
+                    value={formState.customImageUrl}
+                    onChange={(e) => setFormState({ ...formState, customImageUrl: e.target.value })}
+                    placeholder="https://..."
+                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-forest-900 mb-1.5">
+                  {isEn ? 'Sizes' : 'সাইজসমূহ'}
+                </label>
+                <div className="flex gap-2">
+                  {ALL_SIZES.map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => toggleSize(sz)}
+                      className={`h-9 w-11 rounded-lg text-xs font-bold border ${
+                        formState.sizes.includes(sz)
+                          ? 'bg-forest-900 border-forest-900 text-gold-300'
+                          : 'border-canvas-300 text-forest-800'
+                      }`}
+                    >
+                      {sz}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-forest-900 mb-1">
+                  {isEn ? 'Description' : 'বিবরণ'}
+                </label>
+                <textarea
+                  rows={2}
+                  value={formState.description}
+                  onChange={(e) => setFormState({ ...formState, description: e.target.value })}
+                  className="w-full p-3 rounded-xl border border-canvas-300 text-sm"
+                />
+              </div>
+              <label className="inline-flex items-center gap-2 text-sm text-forest-900 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={formState.hangingRack}
+                  onChange={(e) => setFormState({ ...formState, hangingRack: e.target.checked })}
+                  className="rounded accent-forest-900"
+                />
+                {isEn ? 'Show on homepage hanger rack' : 'হোমপেজের হ্যাংগার র‍্যাকে দেখান'}
+              </label>
+            </div>
+            <div className="px-6 py-4 bg-canvas-50 border-t border-canvas-200 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setProductModalOpen(false)}
+                className="px-5 py-2 rounded-full border border-canvas-300 text-sm font-bold text-forest-800"
+              >
+                {isEn ? 'Cancel' : 'বাতিল'}
+              </button>
+              <button
+                type="submit"
+                className="px-6 py-2 rounded-full bg-crimson-500 hover:bg-crimson-600 text-white font-display font-bold text-sm"
+              >
+                {isEn ? 'Save Product' : 'সংরক্ষণ করুন'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* ===================== ORDER INVOICE MODAL ===================== */}
+      {selectedOrder && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-forest-950/70 backdrop-blur-sm"
+          onClick={() => setSelectedOrder(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white rounded-[24px] shadow-2xl overflow-hidden"
+          >
+            <div className="px-6 py-4 bg-forest-900 text-white flex items-center justify-between">
+              <h3 className="font-display text-xl font-bold">
+                {isEn ? `Invoice: ${selectedOrder.id}` : `অর্ডার ইনভয়েস: ${selectedOrder.id}`}
+              </h3>
+              <button onClick={() => setSelectedOrder(null)}>
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4 text-sm">
+              <div className="bg-canvas-100 rounded-xl p-4 space-y-1">
+                <p className="font-bold text-forest-900">{selectedOrder.customerName}</p>
+                <p className="text-forest-700">{selectedOrder.phone}</p>
+                <p className="text-forest-600 text-xs">
+                  {selectedOrder.address}, {selectedOrder.city}
+                </p>
+              </div>
+              <div className="divide-y divide-canvas-200">
+                {selectedOrder.items.map((it, i) => (
+                  <div key={i} className="py-2.5 flex justify-between gap-2">
+                    <div>
+                      <p className="font-bold text-forest-900">{it.name}</p>
+                      <p className="text-xs text-forest-600">
+                        {it.size} · {it.color} × {isEn ? it.qty : toBnNumber(it.qty)}
+                      </p>
+                    </div>
+                    <span className="font-display font-bold text-crimson-600">
+                      {formatTaka(it.price * it.qty)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div className="border-t border-canvas-200 pt-3 space-y-1">
+                <div className="flex justify-between text-forest-700">
+                  <span>{isEn ? 'Subtotal' : 'সাবটোটাল'}</span>
+                  <span>{formatTaka(selectedOrder.subtotal)}</span>
+                </div>
+                <div className="flex justify-between text-forest-700">
+                  <span>{isEn ? 'Delivery' : 'ডেলিভারি'}</span>
+                  <span>{formatTaka(selectedOrder.deliveryCharge)}</span>
+                </div>
+                {selectedOrder.discount > 0 && (
+                  <div className="flex justify-between text-emerald-700">
+                    <span>{isEn ? 'Discount' : 'ডিসকাউন্ট'}</span>
+                    <span>-{formatTaka(selectedOrder.discount)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between font-display font-bold text-lg text-forest-950 pt-1">
+                  <span>{isEn ? 'Total' : 'সর্বমোট'}</span>
+                  <span className="text-crimson-600">{formatTaka(selectedOrder.total)}</span>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  onClick={() => {
+                    setEmailModalOrder(selectedOrder);
+                  }}
+                  className="py-2.5 rounded-full bg-gold-400 hover:bg-gold-500 text-forest-950 font-display font-bold text-sm inline-flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <Mail className="h-4 w-4" />
+                  {isEn ? 'Send Email' : 'ইমেইল পাঠান'}
+                </button>
+                <button
+                  onClick={() => window.print()}
+                  className="py-2.5 rounded-full bg-forest-900 hover:bg-crimson-500 text-gold-300 hover:text-white font-display font-bold text-sm inline-flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <Printer className="h-4 w-4" />
+                  {isEn ? 'Print' : 'প্রিন্ট'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================== 1-CLICK ORDER CONFIRMATION EMAIL MODAL ===================== */}
+      {emailModalOrder && (() => {
+        const draft = buildOrderEmail(emailModalOrder);
+        const mailtoUrl = `mailto:${encodeURIComponent(draft.to)}?subject=${encodeURIComponent(
+          draft.subject
+        )}&body=${encodeURIComponent(draft.body)}`;
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-forest-950/75 backdrop-blur-sm"
+            onClick={() => setEmailModalOrder(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-lg bg-white rounded-[26px] shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+            >
+              <div className="px-6 py-4 bg-forest-900 text-white flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <Mail className="h-5 w-5 text-gold-400" />
+                  <h3 className="font-display text-lg font-bold">
+                    {isEn
+                      ? `Confirmation Email — #${emailModalOrder.id}`
+                      : `অর্ডার কনফার্মেশন ইমেইল — #${emailModalOrder.id}`}
+                  </h3>
+                </div>
+                <button onClick={() => setEmailModalOrder(null)}>
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="p-5 overflow-y-auto space-y-3 text-sm">
+                <div className="bg-canvas-100 rounded-xl p-3 text-xs space-y-1">
+                  <p>
+                    <strong>{isEn ? 'To:' : 'প্রাপক:'}</strong>{' '}
+                    {draft.to || (isEn ? '(No email saved — enter manually in mail app)' : '(ইমেইল নেই — মেইল অ্যাপে লিখুন)')}
+                  </p>
+                  <p>
+                    <strong>{isEn ? 'Subject:' : 'বিষয়:'}</strong> {draft.subject}
+                  </p>
+                </div>
+
+                <textarea
+                  readOnly
+                  rows={11}
+                  value={draft.body}
+                  className="w-full p-3.5 rounded-xl border border-canvas-300 bg-canvas-50 text-xs leading-relaxed text-forest-900 focus:outline-none"
+                />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(`Subject: ${draft.subject}\n\n${draft.body}`);
+                      setCopiedEmail(true);
+                      setTimeout(() => setCopiedEmail(false), 2000);
+                    }}
+                    className="py-2.5 px-4 rounded-full border border-canvas-300 hover:border-forest-900 text-forest-900 font-display font-bold text-xs inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    {copiedEmail
+                      ? isEn
+                        ? 'Copied!'
+                        : 'কপি হয়েছে!'
+                      : isEn
+                      ? 'Copy Email Text'
+                      : 'ইমেইল কপি করুন'}
+                  </button>
+
+                  <a
+                    href={mailtoUrl}
+                    onClick={() => {
+                      onMarkEmailSent(emailModalOrder.id);
+                    }}
+                    className="py-2.5 px-4 rounded-full bg-crimson-500 hover:bg-crimson-600 text-white font-display font-bold text-xs inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    {isEn ? 'Send in 1 Click' : '১-ক্লিকে ইমেইল পাঠান'}
+                  </a>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onMarkEmailSent(emailModalOrder.id);
+                    setEmailModalOrder(null);
+                  }}
+                  className="w-full py-2 text-xs font-bold text-emerald-700 hover:underline"
+                >
+                  ✓ {isEn ? 'Mark as Confirmation Sent' : 'ইমেইল পাঠানো হয়েছে হিসেবে চিহ্নিত করুন'}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+    </div>
+  );
+};

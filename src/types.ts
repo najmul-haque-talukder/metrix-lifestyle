@@ -1,0 +1,163 @@
+export type CategorySlug =
+  | 'polo'
+  | 'tshirt'
+  | 'panjabi'
+  | 'shirt'
+  | 'hoodie'
+  | 'denim'
+  | 'women'
+  | 'accessories';
+
+export type ProductSize = 'S' | 'M' | 'L' | 'XL' | 'XXL';
+
+export interface ProductColor {
+  name: string;
+  hex: string;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  subtitle: string;
+  category: CategorySlug;
+  price: number;
+  comparePrice?: number;
+  badge?: string;
+  fabric: string;
+  fit: string;
+  description: string;
+  image: string;
+  sizes: ProductSize[];
+  colors: ProductColor[];
+  stock: number;
+  featured?: boolean;
+  hangingRack?: boolean;
+  soldCount: number;
+  rating: number;
+  createdAt: string;
+}
+
+export interface CartItem {
+  productId: string;
+  name: string;
+  image: string;
+  price: number;
+  size: ProductSize;
+  color: string;
+  qty: number;
+}
+
+export type OrderStatus = 'pending' | 'confirmed' | 'shipped' | 'delivered' | 'cancelled';
+
+export type UserRole = 'customer' | 'admin';
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  password: string;
+  city: string;
+  address: string;
+  role: UserRole;
+  createdAt: string;
+}
+
+export interface Order {
+  id: string;
+  userId?: string;
+  customerName: string;
+  email?: string;
+  phone: string;
+  address: string;
+  city: string;
+  deliveryZone: 'dhaka' | 'outside';
+  paymentMethod: 'cod' | 'bkash' | 'nagad';
+  trxId?: string;
+  items: CartItem[];
+  subtotal: number;
+  deliveryCharge: number;
+  discount: number;
+  total: number;
+  status: OrderStatus;
+  notes?: string;
+  confirmationEmailSent?: boolean;
+  confirmationEmailSentAt?: string;
+  createdAt: string;
+}
+
+export interface DropEvent {
+  id: string;
+  day: string;
+  month: string;
+  title: string;
+  tag: string;
+  category: 'collection' | 'offer' | 'popup';
+  description: string;
+  image: string;
+}
+
+export interface CouponCode {
+  code: string;
+  percent: number;
+  minOrder: number;
+  active: boolean;
+}
+
+export interface StoreSettings {
+  brandName: string;
+  tagline: string;
+  announcement: string;
+  phone: string;
+  email: string;
+  address: string;
+  mapUrl: string;
+  facebookUrl: string;
+  dhakaDelivery: number;
+  outsideDelivery: number;
+  freeDeliveryMin: number;
+  heroOverlayOpacity?: number;
+  coupons: CouponCode[];
+}
+
+export interface HeroSlide {
+  id: string;
+  eyebrow: string;
+  eyebrowEn: string;
+  title: string;
+  titleEn: string;
+  highlight: string;
+  highlightEn: string;
+  image: string;
+  ctaLabel: string;
+  ctaLabelEn: string;
+  ctaCategory: CategorySlug | 'all';
+  active: boolean;
+}
+
+export interface PromoPopupConfig {
+  enabled: boolean;
+  eyebrow: string;
+  eyebrowEn: string;
+  title: string;
+  titleEn: string;
+  description: string;
+  descriptionEn: string;
+  image: string;
+  couponCode: string;
+  ctaLabel: string;
+  ctaLabelEn: string;
+  targetCategory: CategorySlug | 'all';
+  delaySeconds: number;
+  showOncePerSession: boolean;
+}
+
+export type ViewMode = 'storefront' | 'shop' | 'account' | 'admin';
+
+export interface CategoryMeta {
+  slug: CategorySlug;
+  label: string;
+  subtitle: string;
+  countLabel: string;
+  image: string;
+}
