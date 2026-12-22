@@ -3,6 +3,7 @@ import { ArrowRight, Facebook, Instagram, Mail, MapPin, Phone, Youtube, X } from
 import { BrandLogo } from './BrandLogo';
 import { CategorySlug, StoreSettings, ViewMode } from '../types';
 import { Lang, TRANSLATIONS } from '../utils/i18n';
+import { toBnNumber } from '../utils/format';
 
 interface FooterProps {
   settings: StoreSettings;
@@ -54,7 +55,7 @@ export const Footer: React.FC<FooterProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-10 pb-12 border-b border-white/10">
             {/* Brand Column */}
             <div className="lg:col-span-4 space-y-4">
-              <BrandLogo variant="light" />
+              <BrandLogo variant="light" customSrc={settings.logoWhiteUrl} />
               <p className="text-sm text-canvas-300/75 leading-relaxed max-w-sm">
                 {t.footerDesc}
               </p>
@@ -65,33 +66,39 @@ export const Footer: React.FC<FooterProps> = ({
                 {t.ctaBtn} <ArrowRight className="h-4 w-4" />
               </button>
               <div className="flex items-center gap-3 pt-2">
-                <a
-                  href="https://www.facebook.com/metrixlifestyle"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="Metrix Lifestyle Facebook"
-                  className="h-9 w-9 rounded-full bg-white/10 hover:bg-gold-400 hover:text-forest-950 flex items-center justify-center transition-colors"
-                >
-                  <Facebook className="h-4 w-4" />
-                </a>
-                <a
-                  href="https://www.facebook.com/metrixlifestyle"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="Instagram"
-                  className="h-9 w-9 rounded-full bg-white/10 hover:bg-gold-400 hover:text-forest-950 flex items-center justify-center transition-colors"
-                >
-                  <Instagram className="h-4 w-4" />
-                </a>
-                <a
-                  href="https://www.facebook.com/metrixlifestyle"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="YouTube"
-                  className="h-9 w-9 rounded-full bg-white/10 hover:bg-gold-400 hover:text-forest-950 flex items-center justify-center transition-colors"
-                >
-                  <Youtube className="h-4 w-4" />
-                </a>
+                {settings.facebookUrl && (
+                  <a
+                    href={settings.facebookUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Facebook"
+                    className="h-9 w-9 rounded-full bg-white/10 hover:bg-gold-400 hover:text-forest-950 flex items-center justify-center transition-colors"
+                  >
+                    <Facebook className="h-4 w-4" />
+                  </a>
+                )}
+                {settings.instagramUrl && (
+                  <a
+                    href={settings.instagramUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Instagram"
+                    className="h-9 w-9 rounded-full bg-white/10 hover:bg-gold-400 hover:text-forest-950 flex items-center justify-center transition-colors"
+                  >
+                    <Instagram className="h-4 w-4" />
+                  </a>
+                )}
+                {settings.youtubeUrl && (
+                  <a
+                    href={settings.youtubeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="YouTube"
+                    className="h-9 w-9 rounded-full bg-white/10 hover:bg-gold-400 hover:text-forest-950 flex items-center justify-center transition-colors"
+                  >
+                    <Youtube className="h-4 w-4" />
+                  </a>
+                )}
               </div>
             </div>
 
@@ -209,7 +216,10 @@ export const Footer: React.FC<FooterProps> = ({
           </div>
 
           <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-canvas-300/65">
-            <p>© ২০২৬ {settings.brandName}। সর্বস্বত্ব সংরক্ষিত।</p>
+            <p>
+              © {lang === 'en' ? new Date().getFullYear() : toBnNumber(new Date().getFullYear())}{' '}
+              {settings.brandName}। {t.copyrightSuffix}
+            </p>
             <div className="flex items-center gap-4">
               <button
                 onClick={() => setLegalModal('privacy')}

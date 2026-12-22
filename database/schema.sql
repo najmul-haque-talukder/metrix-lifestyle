@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS products (
   description TEXT DEFAULT '',
   image TEXT NOT NULL,
   sizes JSONB NOT NULL DEFAULT '["S","M","L","XL"]'::jsonb,
+  -- Supports per-color images: [{"name":"Pine Green","hex":"#14332b","image":"/images/prod-polo.jpg"}]
   colors JSONB NOT NULL DEFAULT '[]'::jsonb,
   stock INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0),
   featured BOOLEAN NOT NULL DEFAULT FALSE,
@@ -137,7 +138,42 @@ CREATE TABLE IF NOT EXISTS drops (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 9. STORE SETTINGS (Singleton row id = 1)
+-- 9. STYLE GUIDES ("কেনার আগে জানুন")
+CREATE TABLE IF NOT EXISTS style_guides (
+  id VARCHAR(40) PRIMARY KEY,
+  title VARCHAR(220) NOT NULL,
+  tag VARCHAR(60) DEFAULT '',
+  read_time VARCHAR(40) DEFAULT '৩ মিনিট পড়া',
+  image TEXT NOT NULL,
+  content TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 10. LOOKBOOK STORIES ("একটা স্টাইল কাহিনী")
+CREATE TABLE IF NOT EXISTS lookbook_stories (
+  id VARCHAR(40) PRIMARY KEY,
+  title VARCHAR(220) NOT NULL,
+  subtitle TEXT DEFAULT '',
+  author VARCHAR(120) DEFAULT 'মেট্রিক্স এডিটোরিয়াল',
+  date_label VARCHAR(60) DEFAULT '',
+  image TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 11. ADMIN NOTIFICATIONS (New Orders & Leads)
+CREATE TABLE IF NOT EXISTS admin_notifications (
+  id VARCHAR(60) PRIMARY KEY,
+  type VARCHAR(20) NOT NULL CHECK (type IN ('order', 'lead')),
+  title VARCHAR(220) NOT NULL,
+  message TEXT NOT NULL,
+  target_id VARCHAR(60),
+  read BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 12. STORE SETTINGS (Singleton row id = 1)
 CREATE TABLE IF NOT EXISTS store_settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   brand_name VARCHAR(120) NOT NULL,
@@ -148,9 +184,20 @@ CREATE TABLE IF NOT EXISTS store_settings (
   address TEXT NOT NULL,
   map_url TEXT NOT NULL,
   facebook_url TEXT NOT NULL,
+  instagram_url TEXT DEFAULT '',
+  youtube_url TEXT DEFAULT '',
+  whatsapp_url TEXT DEFAULT '',
   dhaka_delivery INTEGER NOT NULL DEFAULT 70,
   outside_delivery INTEGER NOT NULL DEFAULT 130,
   free_delivery_min INTEGER NOT NULL DEFAULT 3000,
+  hero_overlay_opacity INTEGER NOT NULL DEFAULT 35,
+  logo_url TEXT DEFAULT '/images/metrix-logo.png',
+  logo_white_url TEXT DEFAULT '/images/metrix-logo-white.png',
+  favicon_url TEXT DEFAULT '/images/favicon.png',
+  email_sender_name VARCHAR(120) DEFAULT 'Metrix Lifestyle',
+  email_sender_address VARCHAR(160) DEFAULT 'metrixjerseys@gmail.com',
+  email_reply_to VARCHAR(160) DEFAULT 'metrixjerseys@gmail.com',
+  email_templates JSONB NOT NULL DEFAULT '{}'::jsonb,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -159,3 +206,6 @@ CREATE INDEX IF NOT EXISTS idx_products_category ON products(category);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
 CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id);
+CREATE INDEX IF NOT EXISTS idx_admin_notifications_read ON admin_notifications(read);
+CREATE INDEX IF NOT EXISTS idx_style_guides_order ON style_guides(sort_order ASC);
+CREATE INDEX IF NOT EXISTS idx_lookbook_stories_order ON lookbook_stories(sort_order ASC);

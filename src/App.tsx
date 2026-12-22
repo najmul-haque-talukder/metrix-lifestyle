@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { ArrowUp, MessageCircle } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { HeroSection } from './components/HeroSection';
 import { StorefrontSections } from './components/StorefrontSections';
@@ -17,6 +18,7 @@ import {
   TrackOrderModal,
 } from './components/UtilityModals';
 import {
+  LOOKBOOK_STORIES,
   SEED_DROPS,
   SEED_HERO_SLIDES,
   SEED_ORDERS,
@@ -24,22 +26,27 @@ import {
   SEED_PRODUCTS,
   SEED_SETTINGS,
   SEED_USERS,
+  STYLE_GUIDES,
 } from './data/seed';
 import {
+  AdminNotification,
   CartItem,
   CategorySlug,
   DropEvent,
   HeroSlide,
+  LookbookStory,
   Order,
   OrderStatus,
   Product,
   ProductSize,
   PromoPopupConfig,
   StoreSettings,
+  StyleGuide,
   User,
   ViewMode,
 } from './types';
 import { Lang } from './utils/i18n';
+import { formatTaka } from './utils/format';
 
 function loadStorage<T>(key: string, fallback: T): T {
   try {
@@ -76,6 +83,12 @@ export function App() {
   const [drops, setDrops] = useState<DropEvent[]>(() =>
     loadStorage('metrix_drops_v1', SEED_DROPS)
   );
+  const [styleGuides, setStyleGuides] = useState<StyleGuide[]>(() =>
+    loadStorage('metrix_guides_v1', STYLE_GUIDES)
+  );
+  const [lookbookStories, setLookbookStories] = useState<LookbookStory[]>(() =>
+    loadStorage('metrix_stories_v1', LOOKBOOK_STORIES)
+  );
   const [heroSlides, setHeroSlides] = useState<HeroSlide[]>(() =>
     loadStorage('metrix_slides_v1', SEED_HERO_SLIDES)
   );
@@ -86,16 +99,30 @@ export function App() {
     loadStorage('metrix_settings_v1', SEED_SETTINGS)
   );
   const [cart, setCart] = useState<CartItem[]>(() => loadStorage('metrix_cart_v1', []));
+  const [notifications, setNotifications] = useState<AdminNotification[]>(() =>
+    loadStorage('metrix_notifications_v1', [])
+  );
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() =>
+    loadStorage('metrix_sound_enabled_v1', true)
+  );
 
   // Modals & Drawers
   const [activeProduct, setActiveProduct] = useState<Product | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
+  const [cartInitialStep, setCartInitialStep] = useState<'cart' | 'checkout'>('cart');
   const [searchOpen, setSearchOpen] = useState(false);
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
   const [trackOpen, setTrackOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [popupOpen, setPopupOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [showScrollTop, setShowScrollTop] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setShowScrollTop(window.scrollY > 480);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   useEffect(() => localStorage.setItem('metrix_products_v1', JSON.stringify(products)), [products]);
   useEffect(() => localStorage.setItem('metrix_orders_v1', JSON.stringify(orders)), [orders]);
@@ -105,10 +132,102 @@ export function App() {
     [currentUser]
   );
   useEffect(() => localStorage.setItem('metrix_drops_v1', JSON.stringify(drops)), [drops]);
+  useEffect(() => localStorage.setItem('metrix_guides_v1', JSON.stringify(styleGuides)), [styleGuides]);
+  useEffect(
+    () => localStorage.setItem('metrix_stories_v1', JSON.stringify(lookbookStories)),
+    [lookbookStories]
+  );
   useEffect(() => localStorage.setItem('metrix_slides_v1', JSON.stringify(heroSlides)), [heroSlides]);
   useEffect(() => localStorage.setItem('metrix_popup_v1', JSON.stringify(popupConfig)), [popupConfig]);
   useEffect(() => localStorage.setItem('metrix_settings_v1', JSON.stringify(settings)), [settings]);
+  // Live favicon update whenever admin changes favicon
+  useEffect(() => {
+    if (!settings.faviconUrl) return;
+    let link = document.querySelector("link[rel~='icon']") as HTMLLinkElement | null;
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      document.head.appendChild(link);
+    }
+    link.href = settings.faviconUrl;
+  }, [settings.faviconUrl]);
   useEffect(() => localStorage.setItem('metrix_cart_v1', JSON.stringify(cart)), [cart]);
+  useEffect(
+    () => localStorage.setItem('metrix_notifications_v1', JSON.stringify(notifications)),
+    [notifications]
+  );
+  useEffect(
+    () => localStorage.setItem('metrix_sound_enabled_v1', JSON.stringify(soundEnabled)),
+    [soundEnabled]
+  );
+
+  const playNotificationSound = () => {
+    try {
+      const audio = new Audio('/sounds/notification.mp3');
+      audio.volume = 0.85;
+      audio.play().catch(() => {
+        // Ignore browser autoplay block until user interacts with page
+      });
+    } catch {
+      // Ignore unsupported audio error
+    }
+  };
+
+  const pushNotification = (
+    type: 'order' | 'lead',
+    title: string,
+    message: string,
+    targetId?: string
+  ) => {
+    const newItem: AdminNotification = {
+      id: `ntf-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      type,
+      title,
+      message,
+      createdAt: new Date().toISOString(),
+      read: false,
+      targetId,
+    };
+    setNotifications((prev) => [newItem, ...prev].slice(0, 50));
+    if (soundEnabled) {
+      playNotificationSound();
+    }
+  };
+
+  // Cross-tab real-time sync: if a new order or lead arrives from another tab, alert & play sound!
+  useEffect(() => {
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'metrix_notifications_v1' && e.newValue) {
+        try {
+          const incoming = JSON.parse(e.newValue) as AdminNotification[];
+          setNotifications((prev) => {
+            if (incoming.length > prev.length && soundEnabled) {
+              playNotificationSound();
+            }
+            return incoming;
+          });
+        } catch {
+          // ignore malformed storage value
+        }
+      }
+      if (e.key === 'metrix_orders_v1' && e.newValue) {
+        try {
+          setOrders(JSON.parse(e.newValue));
+        } catch {
+          // ignore
+        }
+      }
+      if (e.key === 'metrix_users_v1' && e.newValue) {
+        try {
+          setUsers(JSON.parse(e.newValue));
+        } catch {
+          // ignore
+        }
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, [soundEnabled]);
 
   // Smart timed promotional popup trigger
   useEffect(() => {
@@ -158,7 +277,14 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const addToCart = (product: Product, size: ProductSize, color: string, qty: number) => {
+  const addToCart = (
+    product: Product,
+    size: ProductSize,
+    color: string,
+    qty: number,
+    goDirectCheckout = false,
+    selectedImage?: string
+  ) => {
     setCart((prev) => {
       const existingIdx = prev.findIndex(
         (it) => it.productId === product.id && it.size === size && it.color === color
@@ -173,7 +299,7 @@ export function App() {
         {
           productId: product.id,
           name: product.name,
-          image: product.image,
+          image: selectedImage || product.image,
           price: product.price,
           size,
           color,
@@ -181,7 +307,10 @@ export function App() {
         },
       ];
     });
-    showToast(`✓ "${product.name}" ব্যাগে যোগ হয়েছে`);
+    setCartInitialStep(goDirectCheckout ? 'checkout' : 'cart');
+    if (!goDirectCheckout) {
+      showToast(`✓ "${product.name}" ব্যাগে যোগ হয়েছে`);
+    }
     setCartOpen(true);
   };
 
@@ -228,6 +357,12 @@ export function App() {
       })
     );
     setCart([]);
+    pushNotification(
+      'order',
+      `নতুন অর্ডার #${newOrder.id}`,
+      `${newOrder.customerName} · ${formatTaka(newOrder.total, lang)}`,
+      newOrder.id
+    );
     return newOrder;
   };
 
@@ -243,6 +378,12 @@ export function App() {
   const handleRegister = (newUser: User) => {
     setUsers((prev) => [...prev, newUser]);
     setCurrentUser(newUser);
+    pushNotification(
+      'lead',
+      `নতুন লিড: ${newUser.name}`,
+      `${newUser.phone} · ${newUser.email}`,
+      newUser.id
+    );
     showToast(`অ্যাকাউন্ট তৈরি হয়েছে! স্বাগতম, ${newUser.name}`);
   };
 
@@ -265,6 +406,8 @@ export function App() {
     setOrders(SEED_ORDERS);
     setUsers(SEED_USERS);
     setDrops(SEED_DROPS);
+    setStyleGuides(STYLE_GUIDES);
+    setLookbookStories(LOOKBOOK_STORIES);
     setHeroSlides(SEED_HERO_SLIDES);
     setPopupConfig(SEED_POPUP);
     setSettings(SEED_SETTINGS);
@@ -282,9 +425,24 @@ export function App() {
           users={users}
           currentUser={currentUser}
           drops={drops}
+          styleGuides={styleGuides}
+          lookbookStories={lookbookStories}
           heroSlides={heroSlides}
           popupConfig={popupConfig}
           settings={settings}
+          notifications={notifications}
+          soundEnabled={soundEnabled}
+          onToggleSound={() => setSoundEnabled((prev) => !prev)}
+          onTestSound={playNotificationSound}
+          onMarkAllNotificationsRead={() =>
+            setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
+          }
+          onMarkNotificationRead={(id) =>
+            setNotifications((prev) =>
+              prev.map((n) => (n.id === id ? { ...n, read: true } : n))
+            )
+          }
+          onClearNotifications={() => setNotifications([])}
           lang={lang}
           onToggleLang={toggleLang}
           onExitAdmin={() => handleNavigate('storefront')}
@@ -322,6 +480,22 @@ export function App() {
                 : 'কনফার্মেশন ইমেইল পাঠানো হয়েছে হিসেবে চিহ্নিত!'
             );
           }}
+          onBulkMarkEmailsSent={(orderIds) => {
+            const set = new Set(orderIds);
+            const now = new Date().toISOString();
+            setOrders((prev) =>
+              prev.map((o) =>
+                set.has(o.id)
+                  ? { ...o, confirmationEmailSent: true, confirmationEmailSentAt: now }
+                  : o
+              )
+            );
+            showToast(
+              lang === 'en'
+                ? `${orderIds.length} orders marked as emailed!`
+                : `${orderIds.length}টি অর্ডারে ইমেইল পাঠানো হয়েছে হিসেবে চিহ্নিত!`
+            );
+          }}
           onDeleteOrder={(orderId) => {
             setOrders((prev) => prev.filter((o) => o.id !== orderId));
             showToast(lang === 'en' ? 'Order deleted!' : 'অর্ডার মুছে ফেলা হয়েছে');
@@ -335,6 +509,14 @@ export function App() {
             showToast(lang === 'en' ? 'Drop added!' : 'নতুন ড্রপ যুক্ত হয়েছে');
           }}
           onDeleteDrop={(id) => setDrops((prev) => prev.filter((d) => d.id !== id))}
+          onUpdateStyleGuides={(guides) => {
+            setStyleGuides(guides);
+            showToast(lang === 'en' ? 'Style guides updated!' : 'গাইড আপডেট হয়েছে');
+          }}
+          onUpdateLookbookStories={(stories) => {
+            setLookbookStories(stories);
+            showToast(lang === 'en' ? 'Lookbook updated!' : 'লুকবুক আপডেট হয়েছে');
+          }}
           onUpdateHeroSlides={(slides) => {
             setHeroSlides(slides);
             showToast(lang === 'en' ? 'Hero slider updated!' : 'হিরো স্লাইডার আপডেট হয়েছে');
@@ -368,6 +550,7 @@ export function App() {
         cartCount={cartCount}
         currentUser={currentUser}
         lang={lang}
+        logoUrl={settings.logoUrl}
         onToggleLang={toggleLang}
         onNavigate={handleNavigate}
         onOpenCart={() => setCartOpen(true)}
@@ -394,6 +577,8 @@ export function App() {
             <StorefrontSections
               products={products}
               drops={drops}
+              styleGuides={styleGuides}
+              lookbookStories={lookbookStories}
               settings={settings}
               lang={lang}
               onSelectCategory={(cat) => {
@@ -441,18 +626,25 @@ export function App() {
       <ProductModal
         product={activeProduct}
         onClose={() => setActiveProduct(null)}
-        onAddToCart={addToCart}
+        onAddToCart={(p, s, c, q, img) => addToCart(p, s, c, q, false, img)}
+        onDirectOrder={(p, s, c, q, img) => addToCart(p, s, c, q, true, img)}
         onOpenSizeGuide={() => setSizeGuideOpen(true)}
       />
 
       <CartDrawer
         open={cartOpen}
         items={cart}
+        allProducts={products}
         settings={settings}
         currentUser={currentUser}
-        onClose={() => setCartOpen(false)}
+        initialStep={cartInitialStep}
+        onClose={() => {
+          setCartOpen(false);
+          setCartInitialStep('cart');
+        }}
         onUpdateQty={handleUpdateQty}
         onRemoveItem={handleRemoveCartItem}
+        onQuickAddProduct={(p, s, c) => addToCart(p, s, c, 1, false, p.image)}
         onPlaceOrder={handlePlaceOrder}
       />
 
@@ -465,7 +657,13 @@ export function App() {
       />
 
       <SizeGuideModal open={sizeGuideOpen} onClose={() => setSizeGuideOpen(false)} />
-      <TrackOrderModal open={trackOpen} orders={orders} onClose={() => setTrackOpen(false)} />
+      <TrackOrderModal
+        open={trackOpen}
+        orders={orders}
+        lang={lang}
+        supportPhone={settings.phone}
+        onClose={() => setTrackOpen(false)}
+      />
       <QuickSearchModal
         open={searchOpen}
         products={products}
@@ -492,6 +690,31 @@ export function App() {
         onOpenCart={() => setCartOpen(true)}
         onOpenAuth={() => setAuthOpen(true)}
       />
+
+      {/* Floating Mobile-Friendly WhatsApp & Back-to-Top Pills */}
+      <div className="fixed bottom-20 md:bottom-6 right-4 z-30 flex flex-col items-end gap-2.5">
+        {showScrollTop && (
+          <button
+            type="button"
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            aria-label="Back to top"
+            className="h-10 w-10 rounded-full bg-white/95 border border-canvas-300 text-forest-900 shadow-lg hover:bg-forest-900 hover:text-gold-300 flex items-center justify-center transition-all active:scale-95"
+          >
+            <ArrowUp className="h-4 w-4" />
+          </button>
+        )}
+        {settings.whatsappUrl && (
+          <a
+            href={settings.whatsappUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="WhatsApp Support"
+            className="h-12 w-12 rounded-full bg-[#25D366] text-white shadow-xl flex items-center justify-center hover:scale-105 active:scale-95 transition-transform"
+          >
+            <MessageCircle className="h-6 w-6 fill-white/15" />
+          </a>
+        )}
+      </div>
 
       {/* Toast Notification */}
       {toast && (

@@ -10,31 +10,39 @@ import {
   ArrowRight,
   ArrowLeft,
 } from 'lucide-react';
-import { CartItem, Order, StoreSettings, User } from '../types';
+import { CartItem, Order, Product, ProductSize, StoreSettings, User } from '../types';
 import { formatTaka, toBnNumber } from '../utils/format';
 
 interface CartDrawerProps {
   open: boolean;
   items: CartItem[];
+  allProducts: Product[];
   settings: StoreSettings;
   currentUser: User | null;
+  initialStep?: 'cart' | 'checkout';
   onClose: () => void;
   onUpdateQty: (idx: number, delta: number) => void;
   onRemoveItem: (idx: number) => void;
+  onQuickAddProduct: (product: Product, size: ProductSize, color: string) => void;
   onPlaceOrder: (orderData: Omit<Order, 'id' | 'status' | 'createdAt'>) => Order;
 }
 
 export const CartDrawer: React.FC<CartDrawerProps> = ({
   open,
   items,
+  allProducts,
   settings,
   currentUser,
+  initialStep = 'cart',
   onClose,
   onUpdateQty,
   onRemoveItem,
+  onQuickAddProduct,
   onPlaceOrder,
 }) => {
-  const [step, setStep] = useState<'cart' | 'checkout' | 'success'>('cart');
+  const [step, setStep] = useState<'cart' | 'checkout' | 'success'>(initialStep);
+  const [confirmRemoveIdx, setConfirmRemoveIdx] = useState<number | null>(null);
+  const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [couponInput, setCouponInput] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; percent: number } | null>(null);
   const [couponError, setCouponError] = useState('');
@@ -49,6 +57,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<'cod' | 'bkash' | 'nagad'>('cod');
   const [trxId, setTrxId] = useState('');
   const [placedOrder, setPlacedOrder] = useState<Order | null>(null);
+
+  useEffect(() => {
+    if (open && step !== 'success') {
+      setStep(initialStep);
+      setConfirmRemoveIdx(null);
+    }
+  }, [open, initialStep]);
 
   useEffect(() => {
     if (currentUser) {
@@ -129,7 +144,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       onClick={handleClose}
     >
       <div
-        className="w-full max-w-md bg-white h-full shadow-2xl flex flex-col animate-slide-right"
+        className="w-full sm:max-w-md bg-white h-full shadow-2xl flex flex-col animate-slide-right"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -206,14 +221,59 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               </button>
             </div>
           ) : items.length === 0 ? (
-            <div className="py-20 text-center space-y-3">
+            <div className="py-10 text-center space-y-4">
               <div className="h-16 w-16 rounded-full bg-canvas-100 text-forest-600/50 mx-auto flex items-center justify-center">
                 <ShoppingBag className="h-8 w-8" />
               </div>
               <p className="font-display text-2xl font-bold text-forest-900">আপনার ব্যাগ খালি</p>
               <p className="text-sm text-forest-600/80">
-                পছন্দের পোশাক বেছে ব্যাগে যোগ করুন।
+                নিচে থেকেই এক বা একাধিক পোশাক সরাসরি ব্যাগে যোগ করুন।
               </p>
+
+              {/* Quick Add Single / Multiple Products Right From Empty Cart */}
+              <div className="text-left pt-4 border-t border-canvas-200 space-y-2.5">
+                <p className="text-xs font-bold text-forest-900">
+                  দ্রুত পণ্য যোগ করুন (এক বা একাধিক)
+                </p>
+                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                  {allProducts
+                    .filter((p) => p.stock > 0)
+                    .slice(0, 8)
+                    .map((p) => (
+                      <div
+                        key={p.id}
+                        className="flex items-center gap-3 p-2 rounded-xl border border-canvas-200 bg-canvas-50"
+                      >
+                        <img
+                          src={p.image}
+                          alt={p.name}
+                          className="h-12 w-10 rounded-lg object-cover shrink-0 bg-white"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <p className="font-display font-bold text-xs text-forest-900 truncate">
+                            {p.name}
+                          </p>
+                          <p className="text-[11px] text-crimson-600 font-bold">
+                            {formatTaka(p.price)}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onQuickAddProduct(
+                              p,
+                              p.sizes.includes('L') ? 'L' : p.sizes[0] || 'M',
+                              p.colors[0]?.name || 'স্ট্যান্ডার্ড'
+                            )
+                          }
+                          className="px-3 py-1.5 rounded-full bg-forest-900 hover:bg-crimson-500 text-gold-300 hover:text-white text-[11px] font-bold transition-colors shrink-0"
+                        >
+                          + যোগ
+                        </button>
+                      </div>
+                    ))}
+                </div>
+              </div>
             </div>
           ) : step === 'cart' ? (
             <>
@@ -237,49 +297,83 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               {items.map((item, idx) => (
                 <div
                   key={`${item.productId}-${item.size}-${item.color}`}
-                  className="flex gap-3.5 p-3 rounded-2xl border border-canvas-200 bg-white"
+                  className="p-3 rounded-2xl border border-canvas-200 bg-white space-y-2.5"
                 >
-                  <img
-                    src={item.image}
-                    alt={item.name}
-                    className="h-20 w-16 rounded-xl object-cover shrink-0 bg-canvas-100"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-start justify-between gap-2">
-                      <h4 className="font-display font-bold text-base text-forest-900 truncate">
-                        {item.name}
-                      </h4>
-                      <button
-                        onClick={() => onRemoveItem(idx)}
-                        className="text-canvas-300 hover:text-crimson-500"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                    <p className="text-xs text-forest-600/80 mt-0.5">
-                      সাইজ: {item.size} · রঙ: {item.color}
-                    </p>
-                    <div className="flex items-center justify-between mt-2.5">
-                      <div className="inline-flex items-center border border-canvas-200 rounded-full h-7 px-0.5">
+                  <div className="flex gap-3.5">
+                    <img
+                      src={item.image}
+                      alt={item.name}
+                      className="h-20 w-16 rounded-xl object-cover shrink-0 bg-canvas-100"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-start justify-between gap-2">
+                        <h4 className="font-display font-bold text-base text-forest-900 truncate">
+                          {item.name}
+                        </h4>
                         <button
-                          onClick={() => onUpdateQty(idx, -1)}
-                          className="h-6 w-6 rounded-full hover:bg-canvas-100 flex items-center justify-center"
+                          onClick={() => setConfirmRemoveIdx(idx)}
+                          className="text-canvas-300 hover:text-crimson-500 transition-colors"
+                          title="মুছে ফেলুন"
                         >
-                          <Minus className="h-3 w-3" />
-                        </button>
-                        <span className="px-2 text-xs font-bold">{toBnNumber(item.qty)}</span>
-                        <button
-                          onClick={() => onUpdateQty(idx, 1)}
-                          className="h-6 w-6 rounded-full hover:bg-canvas-100 flex items-center justify-center"
-                        >
-                          <Plus className="h-3 w-3" />
+                          <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
-                      <span className="font-display font-bold text-crimson-600">
-                        {formatTaka(item.price * item.qty)}
-                      </span>
+                      <p className="text-xs text-forest-600/80 mt-0.5">
+                        সাইজ: {item.size} · রঙ: {item.color}
+                      </p>
+                      <div className="flex items-center justify-between mt-2.5">
+                        <div className="inline-flex items-center border border-canvas-200 rounded-full h-7 px-0.5">
+                          <button
+                            onClick={() => {
+                              if (item.qty <= 1) setConfirmRemoveIdx(idx);
+                              else onUpdateQty(idx, -1);
+                            }}
+                            className="h-6 w-6 rounded-full hover:bg-canvas-100 flex items-center justify-center"
+                          >
+                            <Minus className="h-3 w-3" />
+                          </button>
+                          <span className="px-2 text-xs font-bold">{toBnNumber(item.qty)}</span>
+                          <button
+                            onClick={() => onUpdateQty(idx, 1)}
+                            className="h-6 w-6 rounded-full hover:bg-canvas-100 flex items-center justify-center"
+                          >
+                            <Plus className="h-3 w-3" />
+                          </button>
+                        </div>
+                        <span className="font-display font-bold text-crimson-600">
+                          {formatTaka(item.price * item.qty)}
+                        </span>
+                      </div>
                     </div>
                   </div>
+
+                  {/* Delete Confirmation Message */}
+                  {confirmRemoveIdx === idx && (
+                    <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-crimson-500/10 border border-crimson-500/30 text-xs">
+                      <span className="text-crimson-700 font-bold">
+                        ব্যাগ থেকে মুছে ফেলবেন?
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRemoveIdx(null)}
+                          className="px-2.5 py-1 rounded-full bg-white border border-canvas-300 text-forest-800 font-bold"
+                        >
+                          না
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onRemoveItem(idx);
+                            setConfirmRemoveIdx(null);
+                          }}
+                          className="px-2.5 py-1 rounded-full bg-crimson-600 text-white font-bold"
+                        >
+                          হ্যাঁ, মুছুন
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ))}
 
@@ -309,6 +403,57 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   <p className="text-xs text-emerald-700 mt-1">
                     ✓ {appliedCoupon.code} ({toBnNumber(appliedCoupon.percent)}% ছাড়) যুক্ত হয়েছে!
                   </p>
+                )}
+              </div>
+
+              {/* Add More Single / Multiple Products Directly Inside Cart */}
+              <div className="pt-3 border-t border-canvas-200">
+                <button
+                  type="button"
+                  onClick={() => setShowQuickAdd((prev) => !prev)}
+                  className="w-full py-2 px-3 rounded-xl bg-canvas-100 hover:bg-canvas-200 text-forest-900 font-display font-bold text-xs flex items-center justify-between transition-colors"
+                >
+                  <span>+ আরো পণ্য ব্যাগে যোগ করুন (এক বা একাধিক)</span>
+                  <span>{showQuickAdd ? '▲' : '▼'}</span>
+                </button>
+                {showQuickAdd && (
+                  <div className="mt-2.5 space-y-2 max-h-56 overflow-y-auto pr-1">
+                    {allProducts
+                      .filter((p) => p.stock > 0)
+                      .map((p) => (
+                        <div
+                          key={p.id}
+                          className="flex items-center gap-2.5 p-2 rounded-xl border border-canvas-200 bg-white"
+                        >
+                          <img
+                            src={p.image}
+                            alt={p.name}
+                            className="h-11 w-9 rounded-lg object-cover shrink-0"
+                          />
+                          <div className="flex-1 min-w-0">
+                            <p className="font-display font-bold text-xs text-forest-900 truncate">
+                              {p.name}
+                            </p>
+                            <p className="text-[11px] text-crimson-600 font-bold">
+                              {formatTaka(p.price)}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onQuickAddProduct(
+                                p,
+                                p.sizes.includes('L') ? 'L' : p.sizes[0] || 'M',
+                                p.colors[0]?.name || 'স্ট্যান্ডার্ড'
+                              )
+                            }
+                            className="px-2.5 py-1 rounded-full bg-forest-900 hover:bg-crimson-500 text-gold-300 hover:text-white text-[11px] font-bold shrink-0"
+                          >
+                            + যোগ
+                          </button>
+                        </div>
+                      ))}
+                  </div>
                 )}
               </div>
             </>
@@ -441,7 +586,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
         {/* Footer Totals */}
         {items.length > 0 && step !== 'success' && (
-          <div className="p-5 border-t border-canvas-200 bg-canvas-50 space-y-3">
+          <div
+            className="p-4 sm:p-5 border-t border-canvas-200 bg-canvas-50 space-y-3"
+            style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))' }}
+          >
             <div className="space-y-1.5 text-sm">
               <div className="flex justify-between text-forest-700">
                 <span>সাবটোটাল</span>

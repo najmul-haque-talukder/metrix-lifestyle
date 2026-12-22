@@ -41,7 +41,21 @@
     scroll-behavior: smooth;
     font-family: 'Anek Bangla', sans-serif;
     letter-spacing: normal;
-    overflow-x: hidden;
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a {
+    touch-action: manipulation;
+  }
+
+  @media (max-width: 767px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
   }
 
   h1, h2, h3, h4, h5, .font-display, .font-expanded {
@@ -99,18 +113,42 @@
 
 /* Clothesline rope effect */
 .clothesline-rope {
-  height: 2px;
-  background: linear-gradient(90deg, rgba(16, 36, 32, 0.12) 0%, #8c7a5b 18%, #a68d65 50%, #8c7a5b 82%, rgba(16, 36, 32, 0.12) 100%);
-  box-shadow: 0 2px 6px rgba(13, 31, 27, 0.18);
+  height: 4px;
+  background: repeating-linear-gradient(
+    -45deg,
+    #8c6f47,
+    #8c6f47 5px,
+    #b69262 5px,
+    #b69262 10px
+  );
+  box-shadow: 0 3px 8px rgba(13, 31, 27, 0.22);
+}
+
+@keyframes gentleSway {
+  0% { transform: rotate(0deg); }
+  22% { transform: rotate(1.6deg); }
+  55% { transform: rotate(-1.3deg); }
+  82% { transform: rotate(0.55deg); }
+  100% { transform: rotate(0deg); }
+}
+
+.hanging-card-inner {
+  transform-origin: top center;
+  transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.group:hover .hanging-card-inner {
+  animation: gentleSway 2.4s cubic-bezier(0.37, 0, 0.63, 1);
 }
 
 /* Hide scrollbars cleanly */
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Gentle barcode strip for hero ticket search */

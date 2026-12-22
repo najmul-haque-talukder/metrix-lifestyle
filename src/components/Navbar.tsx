@@ -298,6 +298,7 @@ interface NavbarProps {
   cartCount: number;
   currentUser: UserType | null;
   lang: Lang;
+  logoUrl?: string;
   onToggleLang: () => void;
   onNavigate: (view: ViewMode, category?: CategorySlug | 'all') => void;
   onOpenCart: () => void;
@@ -313,6 +314,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   cartCount,
   currentUser,
   lang,
+  logoUrl,
   onToggleLang,
   onNavigate,
   onOpenCart,
@@ -436,7 +438,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             }}
             className="shrink-0 focus:outline-none"
           >
-            <BrandLogo variant="dark" />
+            <BrandLogo variant="dark" customSrc={logoUrl} />
           </button>
 
           {/* Desktop Center Nav */}

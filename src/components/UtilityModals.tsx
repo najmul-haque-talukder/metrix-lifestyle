@@ -1,7 +1,23 @@
 import React, { useState } from 'react';
-import { X, Ruler, PackageSearch, Search, CheckCircle2, Clock, Truck } from 'lucide-react';
+import {
+  X,
+  Ruler,
+  PackageSearch,
+  Search,
+  CheckCircle2,
+  Clock,
+  Truck,
+  Phone,
+  MapPin,
+} from 'lucide-react';
 import { Order, Product } from '../types';
-import { formatTaka, ORDER_STATUS_META, toBnNumber } from '../utils/format';
+import {
+  formatNumber,
+  formatTaka,
+  getOrderStatusLabel,
+  ORDER_STATUS_META,
+} from '../utils/format';
+import { Lang } from '../utils/i18n';
 
 /* ======================== SIZE GUIDE MODAL ======================== */
 export const SizeGuideModal: React.FC<{ open: boolean; onClose: () => void }> = ({
@@ -70,21 +86,28 @@ export const SizeGuideModal: React.FC<{ open: boolean; onClose: () => void }> = 
 export const TrackOrderModal: React.FC<{
   open: boolean;
   orders: Order[];
+  lang?: Lang;
+  supportPhone?: string;
   onClose: () => void;
-}> = ({ open, orders, onClose }) => {
-  const [orderIdInput, setOrderIdInput] = useState('MX-1002');
+}> = ({ open, orders, lang = 'bn', supportPhone = '01796759637', onClose }) => {
+  const isEn = lang === 'en';
+  const [orderIdInput, setOrderIdInput] = useState(orders[0]?.id || 'MX-1002');
   const [searched, setSearched] = useState(false);
 
   if (!open) return null;
 
+  const cleanInput = orderIdInput.trim().toLowerCase();
+  const cleanDigits = orderIdInput.trim().replace(/\D/g, '');
+
   const matchedOrder = orders.find(
     (o) =>
-      o.id.toLowerCase() === orderIdInput.trim().toLowerCase() ||
-      o.phone.replace(/\D/g, '') === orderIdInput.trim().replace(/\D/g, '')
+      o.id.toLowerCase() === cleanInput ||
+      (cleanDigits.length >= 6 && o.phone.replace(/\D/g, '').includes(cleanDigits))
   );
 
   const steps = ['pending', 'confirmed', 'shipped', 'delivered'];
   const currentStepIdx = matchedOrder ? steps.indexOf(matchedOrder.status) : -1;
+  const primaryTel = supportPhone.split('/')[0].trim();
 
   return (
     <div
@@ -92,20 +115,25 @@ export const TrackOrderModal: React.FC<{
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg bg-white rounded-[26px] shadow-2xl overflow-hidden"
+        className="w-full max-w-xl bg-white rounded-[26px] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="bg-forest-900 text-white px-6 py-4 flex items-center justify-between">
+        <div className="bg-forest-900 text-white px-6 py-4 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             <PackageSearch className="h-5 w-5 text-gold-400" />
-            <h3 className="font-display text-xl font-bold">অর্ডার ট্র্যাক করুন</h3>
+            <h3 className="font-display text-xl font-bold">
+              {isEn ? 'Live Order Tracker' : 'লাইভ অর্ডার ট্র্যাকার'}
+            </h3>
           </div>
-          <button onClick={onClose} className="h-8 w-8 rounded-full hover:bg-white/10 flex items-center justify-center">
+          <button
+            onClick={onClose}
+            className="h-8 w-8 rounded-full hover:bg-white/10 flex items-center justify-center"
+          >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="p-6 space-y-5">
+        <div className="p-5 sm:p-6 overflow-y-auto space-y-5">
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -119,77 +147,189 @@ export const TrackOrderModal: React.FC<{
                 setOrderIdInput(e.target.value);
                 setSearched(true);
               }}
-              placeholder="অর্ডার আইডি (যেমন: MX-1002)"
+              placeholder={
+                isEn
+                  ? 'Order ID (e.g. MX-1004) or Phone...'
+                  : 'অর্ডার আইডি (যেমন: MX-1004) অথবা মোবাইল নম্বর...'
+              }
               className="flex-1 h-11 px-4 rounded-full border border-canvas-300 text-sm focus:outline-none focus:border-forest-900"
             />
             <button
               type="submit"
-              className="px-5 h-11 rounded-full bg-crimson-500 text-white font-display font-bold text-sm"
+              className="px-5 h-11 rounded-full bg-crimson-500 hover:bg-crimson-600 text-white font-display font-bold text-sm transition-colors"
             >
-              খুঁজুন
+              {isEn ? 'Track' : 'খুঁজুন'}
             </button>
           </form>
 
+          {/* Quick-select recent order chips */}
+          {orders.length > 0 && (
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[11px] text-forest-600 font-medium">
+                {isEn ? 'Recent IDs:' : 'সাম্প্রতিক অর্ডার:'}
+              </span>
+              {orders.slice(0, 4).map((o) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  onClick={() => {
+                    setOrderIdInput(o.id);
+                    setSearched(true);
+                  }}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors ${
+                    matchedOrder?.id === o.id
+                      ? 'bg-forest-900 border-forest-900 text-gold-300'
+                      : 'bg-canvas-100 border-canvas-200 text-forest-800 hover:border-forest-700'
+                  }`}
+                >
+                  {o.id}
+                </button>
+              ))}
+            </div>
+          )}
+
           {matchedOrder ? (
             <div className="bg-canvas-100 rounded-2xl p-5 border border-canvas-200 space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex items-start justify-between gap-3">
                 <div>
-                  <p className="font-display font-bold text-xl text-forest-900">
-                    {matchedOrder.id}
+                  <p className="font-display font-bold text-2xl text-forest-900">
+                    #{matchedOrder.id}
                   </p>
-                  <p className="text-xs text-forest-600">
-                    {matchedOrder.customerName} · {matchedOrder.city}
+                  <p className="text-xs text-forest-700 font-medium mt-0.5">
+                    {matchedOrder.customerName} · {matchedOrder.phone}
+                  </p>
+                  <p className="text-[11px] text-forest-600 inline-flex items-center gap-1 mt-1">
+                    <MapPin className="h-3 w-3 text-crimson-500" />
+                    {matchedOrder.address}, {matchedOrder.city}
                   </p>
                 </div>
                 <span
-                  className={`px-3 py-1 rounded-full border text-xs font-bold ${
+                  className={`px-3 py-1 rounded-full border text-xs font-bold shrink-0 ${
                     ORDER_STATUS_META[matchedOrder.status].badgeClass
                   }`}
                 >
-                  {ORDER_STATUS_META[matchedOrder.status].label}
+                  {getOrderStatusLabel(matchedOrder.status, lang)}
                 </span>
               </div>
 
-              {matchedOrder.status !== 'cancelled' && (
-                <div className="grid grid-cols-4 gap-2 pt-2">
+              {/* 4-Step Live Progress Timeline */}
+              {matchedOrder.status !== 'cancelled' ? (
+                <div className="grid grid-cols-4 gap-2 pt-2 pb-1">
                   {[
-                    { key: 'pending', label: 'পেন্ডিং', icon: Clock },
-                    { key: 'confirmed', label: 'কনফার্মড', icon: CheckCircle2 },
-                    { key: 'shipped', label: 'শিপড', icon: Truck },
-                    { key: 'delivered', label: 'ডেলিভারড', icon: CheckCircle2 },
+                    { key: 'pending', label: isEn ? 'Pending' : 'পেন্ডিং', icon: Clock },
+                    { key: 'confirmed', label: isEn ? 'Confirmed' : 'কনফার্মড', icon: CheckCircle2 },
+                    { key: 'shipped', label: isEn ? 'Shipped' : 'শিপড', icon: Truck },
+                    { key: 'delivered', label: isEn ? 'Delivered' : 'ডেলিভারড', icon: CheckCircle2 },
                   ].map((st, idx) => {
                     const Icon = st.icon;
                     const done = idx <= currentStepIdx;
                     return (
                       <div key={st.key} className="text-center">
                         <div
-                          className={`mx-auto h-9 w-9 rounded-full flex items-center justify-center mb-1 ${
+                          className={`mx-auto h-9 w-9 rounded-full flex items-center justify-center mb-1 transition-colors ${
                             done
-                              ? 'bg-forest-900 text-gold-300'
+                              ? 'bg-forest-900 text-gold-300 shadow-sm'
                               : 'bg-white border border-canvas-300 text-canvas-300'
                           }`}
                         >
                           <Icon className="h-4 w-4" />
                         </div>
-                        <p className={`text-[11px] font-medium ${done ? 'text-forest-900' : 'text-forest-600/50'}`}>
+                        <p
+                          className={`text-[11px] font-bold ${
+                            done ? 'text-forest-900' : 'text-forest-600/45'
+                          }`}
+                        >
                           {st.label}
                         </p>
                       </div>
                     );
                   })}
                 </div>
+              ) : (
+                <div className="px-4 py-2.5 rounded-xl bg-crimson-500/10 border border-crimson-500/30 text-crimson-700 text-xs font-bold text-center">
+                  {isEn ? 'This order was cancelled.' : 'এই অর্ডারটি বাতিল করা হয়েছে।'}
+                </div>
               )}
 
-              <div className="pt-3 border-t border-canvas-200 flex justify-between text-sm">
-                <span className="text-forest-600">মোট {toBnNumber(matchedOrder.items.length)}টি আইটেম</span>
-                <span className="font-display font-bold text-crimson-600">
-                  {formatTaka(matchedOrder.total)}
-                </span>
+              {/* Ordered Items */}
+              <div className="pt-3 border-t border-canvas-200 space-y-2">
+                <p className="text-xs font-bold text-forest-900">
+                  {isEn
+                    ? `Ordered Items (${formatNumber(matchedOrder.items.length, 'en')})`
+                    : `অর্ডারকৃত পণ্য (${formatNumber(matchedOrder.items.length, 'bn')}টি)`}
+                </p>
+                {matchedOrder.items.map((it, i) => (
+                  <div
+                    key={i}
+                    className="flex items-center gap-3 bg-white rounded-xl p-2 border border-canvas-200"
+                  >
+                    <img
+                      src={it.image}
+                      alt={it.name}
+                      className="h-11 w-9 rounded-lg object-cover shrink-0"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <p className="font-display font-bold text-xs text-forest-900 truncate">
+                        {it.name}
+                      </p>
+                      <p className="text-[11px] text-forest-600">
+                        {it.size} · {it.color} × {formatNumber(it.qty, lang)}
+                      </p>
+                    </div>
+                    <span className="font-display font-bold text-xs text-crimson-600">
+                      {formatTaka(it.price * it.qty, lang)}
+                    </span>
+                  </div>
+                ))}
               </div>
+
+              {/* Price Summary */}
+              <div className="pt-3 border-t border-canvas-200 space-y-1 text-xs">
+                <div className="flex justify-between text-forest-700">
+                  <span>{isEn ? 'Payment' : 'পেমেন্ট পদ্ধতি'}</span>
+                  <span className="font-bold uppercase">
+                    {matchedOrder.paymentMethod === 'cod'
+                      ? isEn
+                        ? 'Cash on Delivery'
+                        : 'ক্যাশ অন ডেলিভারি'
+                      : matchedOrder.paymentMethod}
+                    {matchedOrder.trxId ? ` (${matchedOrder.trxId})` : ''}
+                  </span>
+                </div>
+                <div className="flex justify-between text-forest-700">
+                  <span>{isEn ? 'Delivery Charge' : 'ডেলিভারি চার্জ'}</span>
+                  <span>
+                    {matchedOrder.deliveryCharge === 0
+                      ? isEn
+                        ? 'Free'
+                        : 'ফ্রি'
+                      : formatTaka(matchedOrder.deliveryCharge, lang)}
+                  </span>
+                </div>
+                <div className="flex justify-between font-display font-bold text-base text-forest-950 pt-1">
+                  <span>{isEn ? 'Total Payable' : 'সর্বমোট বিল'}</span>
+                  <span className="text-crimson-600">
+                    {formatTaka(matchedOrder.total, lang)}
+                  </span>
+                </div>
+              </div>
+
+              {/* Support Call */}
+              <a
+                href={`tel:${primaryTel}`}
+                className="w-full py-2.5 rounded-full bg-forest-900 hover:bg-crimson-500 text-gold-300 hover:text-white font-display font-bold text-xs inline-flex items-center justify-center gap-2 transition-colors"
+              >
+                <Phone className="h-3.5 w-3.5" />
+                {isEn
+                  ? `Need Help? Call ${primaryTel}`
+                  : `সহায়তার জন্য কল করুন: ${primaryTel}`}
+              </a>
             </div>
           ) : searched ? (
             <p className="text-sm text-crimson-600 text-center py-4">
-              এই আইডি দিয়ে কোনো অর্ডার পাওয়া যায়নি। উদাহরণ: MX-1001, MX-1002, MX-1004
+              {isEn
+                ? 'No order found with this ID or phone number.'
+                : 'এই আইডি বা মোবাইল নম্বর দিয়ে কোনো অর্ডার পাওয়া যায়নি।'}
             </p>
           ) : null}
         </div>

@@ -13,20 +13,21 @@ import {
   Compass,
   Clock,
   Tag,
+  X,
 } from 'lucide-react';
 import {
   CATEGORIES,
-  LOOKBOOK_STORIES,
-  STYLE_GUIDES,
   TRENDING_SLIDERS,
 } from '../data/seed';
-import { CategorySlug, DropEvent, Product, StoreSettings } from '../types';
+import { CategorySlug, DropEvent, LookbookStory, Product, StoreSettings, StyleGuide } from '../types';
 import { formatTaka, toBnNumber } from '../utils/format';
 import { Lang, TRANSLATIONS } from '../utils/i18n';
 
 interface StorefrontSectionsProps {
   products: Product[];
   drops: DropEvent[];
+  styleGuides: StyleGuide[];
+  lookbookStories: LookbookStory[];
   settings: StoreSettings;
   lang: Lang;
   onSelectCategory: (cat: CategorySlug | 'all') => void;
@@ -39,6 +40,8 @@ interface StorefrontSectionsProps {
 export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
   products,
   drops,
+  styleGuides,
+  lookbookStories,
   settings,
   lang,
   onSelectCategory,
@@ -48,16 +51,18 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
   onOpenTrackOrder,
 }) => {
   const t = TRANSLATIONS[lang];
-  // Expanding Accordion Strip (center item active by default, matching screenshot!)
+  // Expanding Accordion Strip (hover or click expands smoothly!)
   const [activeTrend, setActiveTrend] = useState(3);
+  // Selected Style Guide modal reader
+  const [openGuide, setOpenGuide] = useState<StyleGuide | null>(null);
   // Lookbook Story Selector
   const [activeStory, setActiveStory] = useState(0);
   // Drops filter tab
   const [dropFilter, setDropFilter] = useState<'all' | 'collection' | 'offer' | 'popup'>('all');
-  // Clothesline scroll ref
+  // Clothesline scroll ref (clean native horizontal scrolling, no scroll locking!)
   const rackRef = useRef<HTMLDivElement>(null);
 
-  const hangingProducts = products.filter((p) => p.hangingRack !== false).slice(0, 10);
+  const hangingProducts = products.filter((p) => p.hangingRack !== false);
   const filteredDrops =
     dropFilter === 'all' ? drops : drops.filter((d) => d.category === dropFilter);
 
@@ -70,14 +75,16 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
   };
 
   const featuredCats = CATEGORIES.slice(0, 5);
-  const currentStory = LOOKBOOK_STORIES[activeStory] || LOOKBOOK_STORIES[0];
+  const safeStories = lookbookStories.length ? lookbookStories : [];
+  const currentStory = safeStories[activeStory % Math.max(1, safeStories.length)];
+  const featuredGuide = styleGuides[0];
 
   return (
     <>
       {/* ====================================================================
           1. EXPANDING TRENDING ACCORDION STRIP ("বর্তমানে জনপ্রিয়")
           ==================================================================== */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-16 pb-14">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-10 sm:pt-16 pb-10 sm:pb-14">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7">
           <div>
             <p className="text-[11px] font-medium text-forest-600/70 mb-1 flex items-center gap-2">
@@ -105,16 +112,21 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
           </div>
         </div>
 
-        {/* Desktop Expanding Vertical Slivers */}
-        <div className="hidden md:flex gap-3 h-[380px]">
+        {/* Desktop Expanding Vertical Slivers (Smooth Hover Collapse/Expand!) */}
+        <div className="hidden md:flex gap-3 h-[385px]">
           {TRENDING_SLIDERS.map((item, idx) => {
             const isActive = idx === activeTrend;
             return (
               <div
                 key={item.id}
-                onClick={() => setActiveTrend(idx)}
-                className={`relative overflow-hidden rounded-[22px] cursor-pointer transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group ${
-                  isActive ? 'flex-[3.4]' : 'flex-[0.65] hover:flex-[0.85]'
+                onMouseEnter={() => setActiveTrend(idx)}
+                onClick={() => onSelectCategory(item.category)}
+                style={{
+                  flex: isActive ? '3.8 1 0%' : '0.58 1 0%',
+                  transition: 'flex 2200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 900ms ease, box-shadow 900ms ease',
+                }}
+                className={`relative overflow-hidden rounded-[22px] cursor-pointer will-change-[flex] group ${
+                  isActive ? 'shadow-xl opacity-100' : 'opacity-90 hover:opacity-100'
                 }`}
               >
                 <img
@@ -146,17 +158,17 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
                 {/* Expanded Active Content */}
                 {isActive && (
                   <div className="relative h-full p-7 flex flex-col justify-between text-white">
-                    <div className="flex items-start justify-between">
-                      <span className="px-3 py-1 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-xs font-medium text-gold-300">
+                    <div className="flex items-start justify-between animate-fade-in">
+                      <span className="px-3.5 py-1 rounded-full bg-crimson-500 text-white border border-white/25 text-xs font-bold shadow-md">
                         {item.tag}
                       </span>
-                      <span className="h-16 w-16 rounded-2xl border border-dashed border-gold-300/60 bg-forest-950/50 backdrop-blur-sm flex flex-col items-center justify-center text-center rotate-6">
+                      <span className="h-16 w-16 rounded-2xl border border-dashed border-gold-400 bg-forest-900/90 backdrop-blur-sm flex flex-col items-center justify-center text-center rotate-6 shadow-md">
                         <span className="text-[9px] text-gold-300 font-expanded">METRIX</span>
-                        <span className="font-display font-bold text-sm leading-none">২০২৬</span>
+                        <span className="font-display font-bold text-sm leading-none text-white">২০২৬</span>
                       </span>
                     </div>
 
-                    <div className="max-w-md">
+                    <div className="max-w-md animate-hero-up">
                       <h3 className="font-display text-3xl lg:text-4xl font-bold leading-snug mb-2">
                         {item.title}
                       </h3>
@@ -181,20 +193,26 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
           })}
         </div>
 
-        {/* Mobile Horizontal Scroll Cards */}
-        <div className="flex md:hidden gap-3 overflow-x-auto no-scrollbar pb-2">
+        {/* Mobile Horizontal Snap-Scroll Cards */}
+        <div className="flex md:hidden gap-3.5 overflow-x-auto no-scrollbar pb-2 snap-x snap-mandatory -mx-4 px-4">
           {TRENDING_SLIDERS.map((item) => (
             <button
               key={item.id}
               onClick={() => onSelectCategory(item.category)}
-              className="relative min-w-[260px] h-[300px] rounded-2xl overflow-hidden text-left shrink-0"
+              className="relative min-w-[265px] h-[310px] rounded-2xl overflow-hidden text-left shrink-0 snap-start active:scale-[0.98] transition-transform shadow-md bg-forest-950"
             >
               <img src={item.image} alt={item.title} className="absolute inset-0 h-full w-full object-cover" />
-              <div className="absolute inset-0 bg-gradient-to-t from-forest-950/90 via-forest-950/30 to-transparent" />
-              <div className="relative h-full p-5 flex flex-col justify-end text-white">
-                <span className="text-xs text-gold-300 font-medium mb-1">{item.tag}</span>
-                <h3 className="font-display text-2xl font-bold">{item.title}</h3>
-                <p className="text-xs text-canvas-200 mt-1 line-clamp-2">{item.subtitle}</p>
+              <div className="absolute inset-0 bg-gradient-to-t from-forest-950/95 via-forest-950/55 to-forest-950/10" />
+              <span className="absolute top-3.5 left-3.5 z-10 px-3 py-1 rounded-full bg-crimson-500 text-white text-[11px] font-bold shadow-md">
+                {item.tag}
+              </span>
+              <div className="relative z-10 h-full p-5 flex flex-col justify-end text-white">
+                <h3 className="font-display text-2xl font-bold drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)]">
+                  {item.title}
+                </h3>
+                <p className="text-xs text-white/90 mt-1 line-clamp-2 drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]">
+                  {item.subtitle}
+                </p>
               </div>
             </button>
           ))}
@@ -300,35 +318,37 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Left Feature Article */}
-          <div
-            onClick={onOpenSizeGuide}
-            className="lg:col-span-6 relative min-h-[340px] rounded-[22px] overflow-hidden cursor-pointer group bg-forest-900"
-          >
-            <img
-              src={STYLE_GUIDES[0].image}
-              alt={STYLE_GUIDES[0].title}
-              className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-forest-950/92 via-forest-950/35 to-transparent" />
-            <div className="relative h-full p-7 flex flex-col justify-end text-white">
-              <span className="inline-block self-start px-3 py-1 rounded-full bg-gold-400 text-forest-950 text-xs font-bold mb-3">
-                {STYLE_GUIDES[0].tag}
-              </span>
-              <h3 className="font-display text-2xl sm:text-3xl font-bold leading-snug mb-2">
-                {STYLE_GUIDES[0].title}
-              </h3>
-              <p className="text-xs text-canvas-200/80 inline-flex items-center gap-1.5">
-                <Clock className="h-3.5 w-3.5" /> {STYLE_GUIDES[0].readTime}
-              </p>
+          {featuredGuide && (
+            <div
+              onClick={() => setOpenGuide(featuredGuide)}
+              className="lg:col-span-6 relative min-h-[340px] rounded-[22px] overflow-hidden cursor-pointer group bg-forest-900"
+            >
+              <img
+                src={featuredGuide.image}
+                alt={featuredGuide.title}
+                className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-forest-950/95 via-forest-950/50 to-transparent" />
+              <div className="relative h-full p-7 flex flex-col justify-end text-white">
+                <span className="inline-block self-start px-3 py-1 rounded-full bg-gold-400 text-forest-950 text-xs font-bold mb-3">
+                  {featuredGuide.tag}
+                </span>
+                <h3 className="font-display text-2xl sm:text-3xl font-bold leading-snug mb-2">
+                  {featuredGuide.title}
+                </h3>
+                <p className="text-xs text-canvas-200/80 inline-flex items-center gap-1.5">
+                  <Clock className="h-3.5 w-3.5" /> {featuredGuide.readTime}
+                </p>
+              </div>
             </div>
-          </div>
+          )}
 
-          {/* Right Numbered Editorial List (01 - 06) */}
+          {/* Right Numbered Editorial Q&A List */}
           <div className="lg:col-span-6 bg-white rounded-[22px] border border-canvas-200/90 shadow-card p-4 sm:p-5 divide-y divide-canvas-200/80">
-            {STYLE_GUIDES.slice(1).map((guide, i) => (
+            {styleGuides.slice(1).map((guide, i) => (
               <button
                 key={guide.id}
-                onClick={onOpenSizeGuide}
+                onClick={() => setOpenGuide(guide)}
                 className="w-full py-3 first:pt-1 last:pb-1 flex items-center gap-3.5 group text-left hover:bg-canvas-50/80 px-2 -mx-2 rounded-xl transition-colors"
               >
                 <span className="font-display font-bold text-sm text-forest-600/50 w-5 shrink-0">
@@ -474,10 +494,10 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
       </section>
 
       {/* ====================================================================
-          5. SIGNATURE CLOTHESLINE HANGING PRODUCT RACK ("পছন্দের পোশাক")
-             Directly inspired by the reference screenshot's rope + clip rack!
+          5. SIGNATURE STICKY SCROLL-DRIVEN CLOTHESLINE RACK ("পছন্দের পোশাক")
+             Locks vertically on desktop, glides right through products, then continues down!
           ==================================================================== */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 py-14">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
         <div className="flex items-end justify-between mb-6">
           <div>
             <p className="text-[11px] font-medium text-forest-600/70 mb-1 flex items-center gap-2">
@@ -513,34 +533,51 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
           </div>
         </div>
 
-        {/* Horizontal Rope + Hanging Product Cards */}
-        <div className="relative pt-5">
-          {/* The Horizontal Clothesline Wire */}
-          <div className="clothesline-rope absolute left-0 right-0 top-5 z-0 rounded-full" />
+        {/* Horizontal Braided Rope + Hanging Product Cards with Hanger Hook Icon */}
+        <div className="relative pt-8">
+          {/* Rope Anchor Knots (Left & Right) */}
+          <div className="absolute left-0 top-[26px] z-10 h-4 w-4 rounded-full bg-forest-900 border-2 border-gold-400 shadow-md" />
+          <div className="absolute right-0 top-[26px] z-10 h-4 w-4 rounded-full bg-forest-900 border-2 border-gold-400 shadow-md" />
+          {/* The Braided Horizontal Clothesline Rope */}
+          <div className="clothesline-rope absolute left-2 right-2 top-[32px] z-0 rounded-full" />
 
           <div
             ref={rackRef}
-            className="relative z-10 flex gap-5 overflow-x-auto no-scrollbar pb-6 pt-1 px-1 snap-x snap-mandatory"
+            className="relative z-10 flex gap-5 overflow-x-auto no-scrollbar pb-4 pt-0 px-3 snap-x snap-mandatory"
           >
-            {hangingProducts.map((product, idx) => (
+            {hangingProducts.map((product) => (
               <div
                 key={product.id}
-                className="relative min-w-[228px] max-w-[228px] snap-start flex flex-col items-center group"
+                className="relative min-w-[232px] max-w-[232px] snap-start flex flex-col items-center group"
               >
-                {/* Wooden/Brass Clothespin Clip */}
-                <div className="relative z-20 -mb-2.5 flex flex-col items-center">
-                  <div className="h-2 w-2 rounded-full bg-gold-500 border border-forest-900/40 shadow-sm" />
-                  <div className="w-3.5 h-6 rounded-sm bg-gradient-to-b from-[#d5b37c] to-[#9b7444] border border-forest-900/25 shadow-sm flex items-center justify-center">
-                    <div className="w-full h-[1px] bg-forest-900/30" />
+                <div className="hanging-card-inner w-full flex flex-col items-center">
+                  {/* Realistic Clothesline Hook + Wooden Clothespin Icon */}
+                  <div className="relative z-20 -mb-2 flex flex-col items-center select-none pointer-events-none">
+                    <svg
+                      viewBox="0 0 44 42"
+                      className="h-11 w-11 drop-shadow-md"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      {/* Rope grip ring looping over the braided line */}
+                      <circle cx="22" cy="11" r="6" stroke="#b69262" strokeWidth="3.2" fill="#fafbf9" />
+                      {/* Wooden Clothespin Body */}
+                      <rect x="16.5" y="13" width="11" height="17" rx="3" fill="#c99c63" stroke="#5c4123" strokeWidth="1.3" />
+                      <line x1="16.5" y1="21.5" x2="27.5" y2="21.5" stroke="#5c4123" strokeWidth="1.3" />
+                      <circle cx="22" cy="21.5" r="2" fill="#e5ad43" stroke="#5c4123" strokeWidth="1" />
+                      {/* Hanger shoulders gripping the card */}
+                      <path
+                        d="M22 30L9 39H35L22 30Z"
+                        fill="#142c27"
+                        stroke="#0d1f1b"
+                        strokeWidth="1.4"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
                   </div>
-                </div>
 
-                {/* Hanging Card Body */}
-                <div
-                  className={`w-full bg-white rounded-2xl border border-canvas-200/90 shadow-card overflow-hidden transition-all duration-300 group-hover:-translate-y-1.5 group-hover:shadow-lg ${
-                    idx % 2 === 0 ? 'group-hover:rotate-[0.6deg]' : 'group-hover:-rotate-[0.6deg]'
-                  }`}
-                >
+                  {/* Hanging Card Body */}
+                  <div className="w-full bg-white rounded-2xl border border-canvas-200/90 shadow-card overflow-hidden transition-shadow duration-300 group-hover:shadow-xl">
                   <button
                     onClick={() => onOpenProduct(product)}
                     className="relative block w-full aspect-[3/4] bg-white overflow-hidden p-3"
@@ -553,7 +590,7 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
                     <img
                       src={product.image}
                       alt={product.name}
-                      className="h-full w-full object-cover rounded-xl transition-transform duration-500 group-hover:scale-105"
+                      className="h-full w-full object-cover rounded-xl"
                     />
                   </button>
                   <div className="p-3.5 pt-1 border-t border-canvas-100">
@@ -590,8 +627,42 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
                   </div>
                 </div>
               </div>
+              </div>
             ))}
+
+            {/* End-of-rope "View All" Card */}
+            <div className="relative min-w-[200px] max-w-[200px] snap-start flex flex-col items-center group">
+              <div className="hanging-card-inner w-full flex flex-col items-center">
+                <div className="relative z-20 -mb-2 flex flex-col items-center select-none pointer-events-none">
+                  <svg viewBox="0 0 44 42" className="h-11 w-11 drop-shadow-md" fill="none">
+                    <circle cx="22" cy="11" r="6" stroke="#b69262" strokeWidth="3.2" fill="#fafbf9" />
+                    <rect x="16.5" y="13" width="11" height="17" rx="3" fill="#c99c63" stroke="#5c4123" strokeWidth="1.3" />
+                    <path d="M22 30L9 39H35L22 30Z" fill="#142c27" stroke="#0d1f1b" strokeWidth="1.4" strokeLinejoin="round" />
+                  </svg>
+                </div>
+                <button
+                  onClick={() => onSelectCategory('all')}
+                  className="w-full min-h-[340px] rounded-2xl bg-forest-900 text-white border border-forest-800 shadow-card p-6 flex flex-col items-center justify-center text-center gap-4 hover:bg-forest-800 transition-colors"
+                >
+                  <div className="h-14 w-14 rounded-full bg-gold-400 text-forest-950 flex items-center justify-center">
+                    <ArrowRight className="h-6 w-6" />
+                  </div>
+                  <div>
+                    <p className="font-display text-2xl font-bold text-gold-300">
+                      {lang === 'en' ? 'View All' : 'সব কালেকশন'}
+                    </p>
+                    <p className="text-xs text-canvas-200/80 mt-1">
+                      {lang === 'en'
+                        ? `Explore all ${products.length} items`
+                        : `মোট ${toBnNumber(products.length)}টি পণ্য দেখুন`}
+                    </p>
+                  </div>
+                </button>
+              </div>
+            </div>
           </div>
+          {/* Right edge scroll hint fade */}
+          <div className="pointer-events-none hidden sm:block absolute right-0 top-14 bottom-4 w-14 bg-gradient-to-l from-canvas-100 to-transparent z-20" />
         </div>
       </section>
 
@@ -626,6 +697,7 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
             </button>
           </div>
 
+          {currentStory && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
             {/* Left Featured Story Card */}
             <div className="lg:col-span-8 relative min-h-[340px] sm:min-h-[390px] rounded-[24px] overflow-hidden bg-forest-900 group">
@@ -634,7 +706,7 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
                 alt={currentStory.title}
                 className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-forest-950/92 via-forest-950/35 to-transparent" />
+              <div className="absolute inset-0 bg-gradient-to-t from-forest-950/95 via-forest-950/50 to-transparent" />
 
               {/* Decorative Compass/Seal Badge */}
               <div className="absolute top-5 right-5 h-14 w-14 rounded-full bg-white/95 text-forest-900 flex items-center justify-center shadow-lg">
@@ -664,8 +736,8 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
             {/* Right Story Selector List */}
             <div className="lg:col-span-4 flex flex-col justify-between gap-3">
               <div className="space-y-2.5">
-                {LOOKBOOK_STORIES.map((story, idx) => {
-                  const isActive = idx === activeStory;
+                {safeStories.map((story, idx) => {
+                  const isActive = idx === activeStory % safeStories.length;
                   return (
                     <button
                       key={story.id}
@@ -698,17 +770,17 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
 
               <div className="flex items-center justify-between pt-4 border-t border-white/10">
                 <span className="font-display text-2xl font-bold text-white">
-                  ০{toBnNumber(activeStory + 1)}
+                  ০{toBnNumber((activeStory % safeStories.length) + 1)}
                   <span className="text-canvas-300/40 text-base">
                     {' '}
-                    / ০{toBnNumber(LOOKBOOK_STORIES.length)}
+                    / ০{toBnNumber(safeStories.length)}
                   </span>
                 </span>
                 <div className="flex items-center gap-2">
                   <button
                     onClick={() =>
                       setActiveStory(
-                        (prev) => (prev - 1 + LOOKBOOK_STORIES.length) % LOOKBOOK_STORIES.length
+                        (prev) => (prev - 1 + safeStories.length) % safeStories.length
                       )
                     }
                     className="h-9 w-9 rounded-full border border-white/20 hover:bg-gold-400 hover:text-forest-950 flex items-center justify-center transition-colors"
@@ -716,7 +788,7 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
                     <ChevronLeft className="h-4 w-4" />
                   </button>
                   <button
-                    onClick={() => setActiveStory((prev) => (prev + 1) % LOOKBOOK_STORIES.length)}
+                    onClick={() => setActiveStory((prev) => (prev + 1) % safeStories.length)}
                     className="h-9 w-9 rounded-full border border-white/20 hover:bg-gold-400 hover:text-forest-950 flex items-center justify-center transition-colors"
                   >
                     <ChevronRight className="h-4 w-4" />
@@ -725,6 +797,7 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
               </div>
             </div>
           </div>
+          )}
         </div>
       </section>
 
@@ -844,6 +917,52 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
           </div>
         </div>
       </section>
+      {/* Style Guide Q&A Reader Modal */}
+      {openGuide && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-forest-950/75 backdrop-blur-sm animate-fade-in"
+          onClick={() => setOpenGuide(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xl bg-white rounded-[26px] shadow-2xl overflow-hidden max-h-[88vh] flex flex-col"
+          >
+            <div className="relative h-52 bg-forest-900 shrink-0">
+              <img
+                src={openGuide.image}
+                alt={openGuide.title}
+                className="h-full w-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-forest-950/85 via-transparent to-transparent" />
+              <button
+                onClick={() => setOpenGuide(null)}
+                className="absolute top-3.5 right-3.5 h-9 w-9 rounded-full bg-white/90 hover:bg-forest-900 hover:text-white flex items-center justify-center"
+              >
+                <X className="h-4 w-4" />
+              </button>
+              <span className="absolute bottom-4 left-6 px-3 py-1 rounded-full bg-gold-400 text-forest-950 text-xs font-bold">
+                {openGuide.tag} · {openGuide.readTime}
+              </span>
+            </div>
+            <div className="p-6 overflow-y-auto space-y-3">
+              <h3 className="font-display text-2xl font-bold text-forest-900 leading-snug">
+                {openGuide.title}
+              </h3>
+              <p className="text-sm text-forest-800 leading-relaxed whitespace-pre-line">
+                {openGuide.content}
+              </p>
+              <div className="pt-3 flex justify-end">
+                <button
+                  onClick={() => setOpenGuide(null)}
+                  className="px-5 py-2 rounded-full bg-forest-900 text-gold-300 font-display font-bold text-xs"
+                >
+                  বন্ধ করুন
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 };

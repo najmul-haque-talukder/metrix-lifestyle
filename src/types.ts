@@ -13,6 +13,7 @@ export type ProductSize = 'S' | 'M' | 'L' | 'XL' | 'XXL';
 export interface ProductColor {
   name: string;
   hex: string;
+  image?: string;
 }
 
 export interface Product {
@@ -104,6 +105,11 @@ export interface CouponCode {
   active: boolean;
 }
 
+export interface EmailTemplate {
+  subject: string;
+  body: string;
+}
+
 export interface StoreSettings {
   brandName: string;
   tagline: string;
@@ -113,10 +119,20 @@ export interface StoreSettings {
   address: string;
   mapUrl: string;
   facebookUrl: string;
+  instagramUrl?: string;
+  youtubeUrl?: string;
+  whatsappUrl?: string;
   dhakaDelivery: number;
   outsideDelivery: number;
   freeDeliveryMin: number;
   heroOverlayOpacity?: number;
+  logoUrl?: string;
+  logoWhiteUrl?: string;
+  faviconUrl?: string;
+  emailSenderName?: string;
+  emailSenderAddress?: string;
+  emailReplyTo?: string;
+  emailTemplates?: Record<OrderStatus, EmailTemplate>;
   coupons: CouponCode[];
 }
 
@@ -150,6 +166,34 @@ export interface PromoPopupConfig {
   targetCategory: CategorySlug | 'all';
   delaySeconds: number;
   showOncePerSession: boolean;
+}
+
+export interface StyleGuide {
+  id: string;
+  title: string;
+  tag: string;
+  readTime: string;
+  image: string;
+  content: string;
+}
+
+export interface LookbookStory {
+  id: string;
+  title: string;
+  subtitle: string;
+  author: string;
+  date: string;
+  image: string;
+}
+
+export interface AdminNotification {
+  id: string;
+  type: 'order' | 'lead';
+  title: string;
+  message: string;
+  createdAt: string;
+  read: boolean;
+  targetId?: string;
 }
 
 export type ViewMode = 'storefront' | 'shop' | 'account' | 'admin';

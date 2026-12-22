@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { CategorySlug, HeroSlide } from '../types';
 import { Lang, TRANSLATIONS } from '../utils/i18n';
@@ -32,6 +32,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
   const [paused, setPaused] = useState(false);
+  const touchStartX = useRef<number | null>(null);
 
   const activeSlides = slides.filter((s) => s.active);
   const safeSlides = activeSlides.length > 0 ? activeSlides : slides;
@@ -81,6 +82,21 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
     <section
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
+      onTouchStart={(e) => {
+        touchStartX.current = e.touches[0].clientX;
+        setPaused(true);
+      }}
+      onTouchEnd={(e) => {
+        if (touchStartX.current !== null) {
+          const diff = touchStartX.current - e.changedTouches[0].clientX;
+          if (Math.abs(diff) > 45) {
+            if (diff > 0) goNext();
+            else goPrev();
+          }
+          touchStartX.current = null;
+        }
+        setPaused(false);
+      }}
       className="relative min-h-[470px] sm:min-h-[550px] lg:min-h-[610px] w-full overflow-hidden bg-forest-950 flex items-center group"
     >
       {/* Crossfading Slide Backgrounds */}
@@ -142,17 +158,29 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
 
       <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 w-full py-12 sm:py-16 lg:py-24">
         <div className="max-w-2xl">
-          <div className="inline-flex items-center gap-2 mb-4 animate-hero-up">
-            <span className="h-[1px] w-7 bg-gold-400" />
-            <span className="text-gold-300 text-sm font-medium tracking-wide">{eyebrow}</span>
+          <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-forest-950/50 border border-white/30 backdrop-blur-sm mb-5 animate-hero-up">
+            <span className="h-1.5 w-1.5 rounded-full bg-gold-400" />
+            <span className="text-white text-xs sm:text-sm font-medium tracking-wide">
+              {eyebrow}
+            </span>
           </div>
 
           <h1
             key={currentSlide?.id || 'default'}
-            className="font-display text-[34px] sm:text-5xl lg:text-[60px] font-bold text-white leading-[1.28] tracking-normal mb-5 sm:mb-7 animate-hero-up drop-shadow-[0_2px_10px_rgba(0,0,0,0.45)]"
+            className="font-display text-[36px] sm:text-5xl lg:text-[64px] font-bold text-white leading-[1.2] tracking-normal mb-3 animate-hero-up drop-shadow-[0_4px_18px_rgba(0,0,0,0.5)]"
           >
-            {title} <span className="text-crimson-500">{highlight}</span>
+            <span className="block">{title}</span>
+            <span className="block text-gold-300 mt-1">
+              {highlight}
+              <span className="text-crimson-500">.</span>
+            </span>
           </h1>
+
+          <p className="text-sm sm:text-base text-canvas-100/90 max-w-lg leading-relaxed mb-6 animate-hero-up-delay drop-shadow-[0_2px_8px_rgba(0,0,0,0.45)]">
+            {isEn
+              ? 'Breathable cotton, refined linen, and modern everyday silhouettes crafted for Bangladesh.'
+              : 'বাংলাদেশের আবহাওয়ায় আরামদায়ক প্রিমিয়াম কটন ও লিনেনের আধুনিক ও পরিচ্ছন্ন ফ্যাশন।'}
+          </p>
 
           {/* Signature Ticket-Style Search Widget */}
           <form

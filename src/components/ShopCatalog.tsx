@@ -159,37 +159,37 @@ export const ShopCatalog: React.FC<ShopCatalogProps> = ({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
           {filtered.map((product) => (
             <div
               key={product.id}
-              className="bg-white rounded-2xl border border-canvas-200/90 shadow-card overflow-hidden flex flex-col group hover:shadow-lg transition-all duration-300"
+              className="bg-white rounded-2xl border border-canvas-200/90 shadow-card overflow-hidden flex flex-col group hover:shadow-lg transition-all duration-300 active:scale-[0.99]"
             >
               <button
                 onClick={() => onOpenProduct(product)}
-                className="relative aspect-[3/4] bg-white p-3 overflow-hidden"
+                className="relative aspect-[3/4] bg-white p-2 sm:p-3 overflow-hidden"
               >
                 {product.badge && (
-                  <span className="absolute top-3 left-3 z-10 px-2.5 py-0.5 rounded-full bg-forest-900 text-gold-300 text-[10px] font-bold">
+                  <span className="absolute top-2.5 left-2.5 sm:top-3 sm:left-3 z-10 px-2 py-0.5 rounded-full bg-forest-900 text-gold-300 text-[9px] sm:text-[10px] font-bold">
                     {product.badge}
                   </span>
                 )}
                 {product.stock <= 8 && (
-                  <span className="absolute top-3 right-3 z-10 px-2 py-0.5 rounded-full bg-crimson-500 text-white text-[10px] font-bold">
-                    স্টক কম
+                  <span className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 z-10 px-2 py-0.5 rounded-full bg-crimson-500 text-white text-[9px] sm:text-[10px] font-bold">
+                    {isEn ? 'Low' : 'কম'}
                   </span>
                 )}
                 <img
                   src={product.image}
                   alt={product.name}
-                  className="h-full w-full object-cover rounded-xl transition-transform duration-500 group-hover:scale-105"
+                  className="h-full w-full object-cover rounded-xl transition-transform duration-500 sm:group-hover:scale-105"
                 />
               </button>
 
-              <div className="p-4 pt-1 flex-1 flex flex-col">
-                <div className="flex items-center justify-between text-[11px] text-forest-600/70 mb-1">
-                  <span>{getCategoryLabel(product.category, lang)}</span>
-                  <span className="inline-flex items-center gap-0.5 text-gold-600 font-bold">
+              <div className="p-2.5 sm:p-4 pt-1 flex-1 flex flex-col">
+                <div className="flex items-center justify-between text-[10px] sm:text-[11px] text-forest-600/70 mb-0.5">
+                  <span className="truncate pr-1">{getCategoryLabel(product.category, lang)}</span>
+                  <span className="inline-flex items-center gap-0.5 text-gold-600 font-bold shrink-0">
                     <Star className="h-3 w-3 fill-gold-400 text-gold-400" />
                     {formatNumber(product.rating, lang)}
                   </span>
@@ -198,21 +198,21 @@ export const ShopCatalog: React.FC<ShopCatalogProps> = ({
                   onClick={() => onOpenProduct(product)}
                   className="text-left"
                 >
-                  <h3 className="font-display font-bold text-lg text-forest-900 leading-snug group-hover:text-crimson-600 transition-colors">
+                  <h3 className="font-display font-bold text-sm sm:text-lg text-forest-900 leading-snug line-clamp-2 sm:line-clamp-1 group-hover:text-crimson-600 transition-colors">
                     {product.name}
                   </h3>
-                  <p className="text-xs text-forest-600/75 mt-0.5 line-clamp-1">
+                  <p className="hidden sm:block text-xs text-forest-600/75 mt-0.5 line-clamp-1">
                     {product.subtitle}
                   </p>
                 </button>
 
-                <div className="mt-4 pt-3 border-t border-canvas-100 flex items-center justify-between gap-2">
-                  <div>
-                    <span className="font-display font-bold text-xl text-crimson-600">
+                <div className="mt-auto pt-2.5 sm:pt-3 border-t border-canvas-100 flex items-center justify-between gap-1.5">
+                  <div className="min-w-0">
+                    <span className="font-display font-bold text-base sm:text-xl text-crimson-600">
                       {formatTaka(product.price, lang)}
                     </span>
                     {product.comparePrice && (
-                      <span className="text-xs text-forest-600/45 line-through ml-1.5">
+                      <span className="hidden sm:inline text-xs text-forest-600/45 line-through ml-1.5">
                         {formatTaka(product.comparePrice, lang)}
                       </span>
                     )}
@@ -220,16 +220,19 @@ export const ShopCatalog: React.FC<ShopCatalogProps> = ({
                   <button
                     onClick={() => onQuickAdd(product)}
                     disabled={product.stock === 0}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-forest-900 hover:bg-crimson-500 disabled:bg-canvas-300 text-gold-300 hover:text-white font-display font-bold text-xs transition-colors"
+                    className="inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-full bg-forest-900 hover:bg-crimson-500 disabled:bg-canvas-300 text-gold-300 hover:text-white font-display font-bold text-[11px] sm:text-xs transition-colors shrink-0"
                   >
-                    <ShoppingBag className="h-3.5 w-3.5" />
-                    {product.stock === 0
-                      ? isEn
-                        ? 'Sold Out'
-                        : 'স্টক শেষ'
-                      : isEn
-                      ? 'Add to Bag'
-                      : 'ব্যাগে যোগ'}
+                    <ShoppingBag className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                    <span className="hidden sm:inline">
+                      {product.stock === 0
+                        ? isEn
+                          ? 'Sold Out'
+                          : 'স্টক শেষ'
+                        : isEn
+                        ? 'Add to Bag'
+                        : 'ব্যাগে যোগ'}
+                    </span>
+                    <span className="sm:hidden">{product.stock === 0 ? '×' : isEn ? 'Add' : 'যোগ'}</span>
                   </button>
                 </div>
               </div>

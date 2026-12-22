@@ -31,20 +31,30 @@ import {
   MessageSquare,
   ArrowUp,
   ArrowDown,
+  BookOpen,
+  Upload,
+  Bell,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { IMAGE_PRESETS } from '../data/seed';
+import { convertImageFileToWebP } from '../utils/webp';
 import {
+  AdminNotification,
   CategorySlug,
   CouponCode,
   DropEvent,
   HeroSlide,
+  LookbookStory,
   Order,
   OrderStatus,
   Product,
+  ProductColor,
   ProductSize,
   PromoPopupConfig,
   StoreSettings,
+  StyleGuide,
   User,
 } from '../types';
 import {
@@ -62,9 +72,18 @@ interface AdminDashboardProps {
   users: User[];
   currentUser: User | null;
   drops: DropEvent[];
+  styleGuides: StyleGuide[];
+  lookbookStories: LookbookStory[];
   heroSlides: HeroSlide[];
   popupConfig: PromoPopupConfig;
   settings: StoreSettings;
+  notifications: AdminNotification[];
+  soundEnabled: boolean;
+  onToggleSound: () => void;
+  onTestSound: () => void;
+  onMarkAllNotificationsRead: () => void;
+  onMarkNotificationRead: (id: string) => void;
+  onClearNotifications: () => void;
   lang: Lang;
   onToggleLang: () => void;
   onExitAdmin: () => void;
@@ -73,10 +92,13 @@ interface AdminDashboardProps {
   onDeleteProduct: (id: string) => void;
   onUpdateOrderStatus: (orderId: string, status: OrderStatus) => void;
   onMarkEmailSent: (orderId: string) => void;
+  onBulkMarkEmailsSent: (orderIds: string[]) => void;
   onDeleteOrder: (orderId: string) => void;
   onDeleteUser: (userId: string) => void;
   onAddDrop: (drop: DropEvent) => void;
   onDeleteDrop: (id: string) => void;
+  onUpdateStyleGuides: (guides: StyleGuide[]) => void;
+  onUpdateLookbookStories: (stories: LookbookStory[]) => void;
   onUpdateHeroSlides: (slides: HeroSlide[]) => void;
   onUpdatePopupConfig: (config: PromoPopupConfig) => void;
   onPreviewPopup: () => void;
@@ -89,9 +111,11 @@ type AdminTab =
   | 'products'
   | 'orders'
   | 'customers'
+  | 'emails'
   | 'coupons'
   | 'slider'
   | 'popup'
+  | 'content'
   | 'drops'
   | 'settings';
 
@@ -103,9 +127,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   users,
   currentUser,
   drops,
+  styleGuides,
+  lookbookStories,
   heroSlides,
   popupConfig,
   settings,
+  notifications,
+  soundEnabled,
+  onToggleSound,
+  onTestSound,
+  onMarkAllNotificationsRead,
+  onMarkNotificationRead,
+  onClearNotifications,
   lang,
   onToggleLang,
   onExitAdmin,
@@ -114,10 +147,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onDeleteProduct,
   onUpdateOrderStatus,
   onMarkEmailSent,
+  onBulkMarkEmailsSent,
   onDeleteOrder,
   onDeleteUser,
   onAddDrop,
   onDeleteDrop,
+  onUpdateStyleGuides,
+  onUpdateLookbookStories,
   onUpdateHeroSlides,
   onUpdatePopupConfig,
   onPreviewPopup,
@@ -143,25 +179,79 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [emailModalOrder, setEmailModalOrder] = useState<Order | null>(null);
   const [copiedEmail, setCopiedEmail] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const unreadNotifCount = notifications.filter((n) => !n.read).length;
 
-  const buildOrderEmail = (order: Order) => {
+  // 2-Step Delete Confirmation State (protects every destructive action!)
+  const [pendingDelete, setPendingDelete] = useState<{
+    label: string;
+    step: 1 | 2;
+    action: () => void;
+  } | null>(null);
+
+  // Bulk Stage Email Modal (GoHighLevel-style!)
+  const [bulkEmailStage, setBulkEmailStage] = useState<OrderStatus | null>(null);
+  const [editingTemplateStage, setEditingTemplateStage] = useState<OrderStatus>('pending');
+  const [emailSavedNotice, setEmailSavedNotice] = useState(false);
+
+  const requestDelete = (label: string, action: () => void) => {
+    setPendingDelete({ label, step: 1, action });
+  };
+
+  const getOrderRecipientEmail = (order: Order) => {
     const matchedUser = users.find(
       (u) => u.id === order.userId || u.phone.replace(/\D/g, '') === order.phone.replace(/\D/g, '')
     );
-    const to = order.email || matchedUser?.email || '';
-    const itemsText = order.items
-      .map(
-        (it, i) =>
-          `${i + 1}. ${it.name} (Size: ${it.size}, Color: ${it.color}) x ${it.qty} = ৳${(
-            it.price * it.qty
-          ).toLocaleString('en-US')}`
-      )
-      .join('\n');
-    const subject = `Order Confirmation #${order.id} — Metrix Lifestyle`;
-    const body = isEn
-      ? `Assalamu Alaikum ${order.customerName},\n\nThank you for ordering from Metrix Lifestyle! Your order has been received.\n\nOrder ID: ${order.id}\nStatus: ${getOrderStatusLabel(order.status, 'en')}\n\nItems Ordered:\n${itemsText}\n\nSubtotal: ৳${order.subtotal.toLocaleString('en-US')}\nDelivery Charge: ৳${order.deliveryCharge.toLocaleString('en-US')}${order.discount > 0 ? `\nDiscount: -৳${order.discount.toLocaleString('en-US')}` : ''}\nTotal Payable: ৳${order.total.toLocaleString('en-US')}\nPayment Method: ${order.paymentMethod.toUpperCase()}\n\nDelivery Address: ${order.address}, ${order.city}\n\nNeed help? Call us: ${settings.phone}\nEmail: ${settings.email}\n\nBest regards,\nMetrix Lifestyle Team`
-      : `আসসালামু আলাইকুম ${order.customerName},\n\nমেট্রিক্স লাইফস্টাইল থেকে অর্ডার করার জন্য আন্তরিক ধন্যবাদ! আমরা আপনার অর্ডারটি গ্রহণ করেছি।\n\nঅর্ডার আইডি: ${order.id}\nবর্তমান অবস্থা: ${getOrderStatusLabel(order.status, 'bn')}\n\nঅর্ডারকৃত পণ্যসমূহ:\n${itemsText}\n\nসাবটোটাল: ${formatTaka(order.subtotal, 'bn')}\nডেলিভারি চার্জ: ${formatTaka(order.deliveryCharge, 'bn')}${order.discount > 0 ? `\nডিসকাউন্ট: -${formatTaka(order.discount, 'bn')}` : ''}\nসর্বমোট বিল: ${formatTaka(order.total, 'bn')}\nপেমেন্ট পদ্ধতি: ${order.paymentMethod === 'cod' ? 'ক্যাশ অন ডেলিভারি' : order.paymentMethod.toUpperCase()}\n\nডেলিভারি ঠিকানা: ${order.address}, ${order.city}\n\nযেকোনো প্রয়োজনে কল করুন: ${settings.phone}\nইমেইল: ${settings.email}\n\nশুভেচ্ছান্তে,\nমেট্রিক্স লাইফস্টাইল টিম`;
-    return { to, subject, body };
+    return order.email || matchedUser?.email || '';
+  };
+
+  const renderTemplate = (templateStr: string, order?: Order) => {
+    const senderName = settings.emailSenderName || settings.brandName || 'Metrix Lifestyle';
+    const itemsText = order
+      ? order.items
+          .map(
+            (it, i) =>
+              `${i + 1}. ${it.name} (Size: ${it.size}, Color: ${it.color}) x ${it.qty} = ${formatTaka(
+                it.price * it.qty,
+                lang
+              )}`
+          )
+          .join('\n')
+      : '1. Pine Green Polo (Size: L) x 1 = ৳1,290';
+
+    return templateStr
+      .replace(/\{\{sender_name\}\}/g, senderName)
+      .replace(/\{\{name\}\}/g, order?.customerName || 'গ্রাহক')
+      .replace(/\{\{order_id\}\}/g, order?.id || 'MX-XXXX')
+      .replace(/\{\{total\}\}/g, order ? formatTaka(order.total, lang) : '৳1,360')
+      .replace(/\{\{address\}\}/g, order?.address || 'আপনার ঠিকানা')
+      .replace(/\{\{city\}\}/g, order?.city || 'ঢাকা')
+      .replace(/\{\{phone\}\}/g, settings.phone || '01796759637')
+      .replace(/\{\{items\}\}/g, itemsText);
+  };
+
+  const getStageTemplate = (stage: OrderStatus) => {
+    const existing = settings.emailTemplates?.[stage];
+    if (existing) return existing;
+    return {
+      subject: `Order #{{order_id}} Update (${getOrderStatusLabel(stage, 'en')}) — {{sender_name}}`,
+      body: `আসসালামু আলাইকুম {{name}},\n\nআপনার অর্ডার (#{{order_id}})-এর বর্তমান অবস্থা: ${getOrderStatusLabel(
+        stage,
+        'bn'
+      )}।\n\nমোট বিল: {{total}}\nঠিকানা: {{address}}, {{city}}\n\nসহায়তায়: {{phone}}\nশুভেচ্ছান্তে, {{sender_name}}`,
+    };
+  };
+
+  const buildOrderEmail = (order: Order) => {
+    const to = getOrderRecipientEmail(order);
+    const tpl = getStageTemplate(order.status);
+    return {
+      to,
+      fromName: settings.emailSenderName || 'Metrix Lifestyle',
+      fromEmail: settings.emailSenderAddress || settings.email || 'metrixjerseys@gmail.com',
+      subject: renderTemplate(tpl.subject, order),
+      body: renderTemplate(tpl.body, order),
+    };
   };
 
   // Drop form
@@ -181,6 +271,110 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // Settings draft
   const [settingsDraft, setSettingsDraft] = useState<StoreSettings>(settings);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [webpStatus, setWebpStatus] = useState<string | null>(null);
+
+  const handleWebPUpload = async (
+    file: File | undefined,
+    onDone: (webpDataUrl: string) => void,
+    maxWidth = 1200
+  ) => {
+    if (!file) return;
+    try {
+      const { dataUrl, originalKB, webpKB } = await convertImageFileToWebP(file, maxWidth, 0.82);
+      onDone(dataUrl);
+      setWebpStatus(`WebP ✓ (${originalKB} KB → ${webpKB} KB)`);
+      setTimeout(() => setWebpStatus(null), 3500);
+    } catch {
+      setWebpStatus('Upload failed — try a valid image file.');
+      setTimeout(() => setWebpStatus(null), 3000);
+    }
+  };
+
+  // Style Guide form (supports Add + Edit + Set Featured Left Card!)
+  const [editingGuideId, setEditingGuideId] = useState<string | null>(null);
+  const [guideTitle, setGuideTitle] = useState('');
+  const [guideTag, setGuideTag] = useState('স্টাইল গাইড');
+  const [guideReadTime, setGuideReadTime] = useState('৩ মিনিট পড়া');
+  const [guideImage, setGuideImage] = useState('/images/cat-mens.jpg');
+  const [guideCustomUrl, setGuideCustomUrl] = useState('');
+  const [guideContent, setGuideContent] = useState('');
+
+  // Lookbook Story form
+  const [storyTitle, setStoryTitle] = useState('');
+  const [storySubtitle, setStorySubtitle] = useState('');
+  const [storyAuthor, setStoryAuthor] = useState('মেট্রিক্স এডিটোরিয়াল');
+  const [storyDate, setStoryDate] = useState('ডিসেম্বর ২০২৬');
+  const [storyImage, setStoryImage] = useState('/images/lookbook-story.jpg');
+  const [storyCustomUrl, setStoryCustomUrl] = useState('');
+
+  const handleAddGuide = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!guideTitle.trim()) return;
+    if (editingGuideId) {
+      onUpdateStyleGuides(
+        styleGuides.map((g) =>
+          g.id === editingGuideId
+            ? {
+                ...g,
+                title: guideTitle.trim(),
+                tag: guideTag.trim() || 'গাইড',
+                readTime: guideReadTime.trim() || '৩ মিনিট পড়া',
+                image: guideCustomUrl.trim() || guideImage,
+                content: guideContent.trim() || g.content,
+              }
+            : g
+        )
+      );
+      setEditingGuideId(null);
+    } else {
+      const newGuide: StyleGuide = {
+        id: `sg-${Date.now().toString().slice(-4)}`,
+        title: guideTitle.trim(),
+        tag: guideTag.trim() || 'গাইড',
+        readTime: guideReadTime.trim() || '৩ মিনিট পড়া',
+        image: guideCustomUrl.trim() || guideImage,
+        content: guideContent.trim() || 'বিস্তারিত তথ্য শীঘ্রই যুক্ত হবে।',
+      };
+      onUpdateStyleGuides([newGuide, ...styleGuides]);
+    }
+    setGuideTitle('');
+    setGuideCustomUrl('');
+    setGuideContent('');
+  };
+
+  const handleEditGuide = (g: StyleGuide) => {
+    setEditingGuideId(g.id);
+    setGuideTitle(g.title);
+    setGuideTag(g.tag);
+    setGuideReadTime(g.readTime);
+    const isPreset = IMAGE_PRESETS.some((p) => p.value === g.image);
+    setGuideImage(isPreset ? g.image : IMAGE_PRESETS[0].value);
+    setGuideCustomUrl(isPreset ? '' : g.image);
+    setGuideContent(g.content);
+  };
+
+  const handleMakeGuideFeatured = (id: string) => {
+    const target = styleGuides.find((g) => g.id === id);
+    if (!target) return;
+    onUpdateStyleGuides([target, ...styleGuides.filter((g) => g.id !== id)]);
+  };
+
+  const handleAddStory = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!storyTitle.trim()) return;
+    const newStory: LookbookStory = {
+      id: `lb-${Date.now().toString().slice(-4)}`,
+      title: storyTitle.trim(),
+      subtitle: storySubtitle.trim() || 'মেট্রিক্স লাইফস্টাইল লুকবুক স্টোরি।',
+      author: storyAuthor.trim() || 'মেট্রিক্স এডিটোরিয়াল',
+      date: storyDate.trim() || 'ডিসেম্বর ২০২৬',
+      image: storyCustomUrl.trim() || storyImage,
+    };
+    onUpdateLookbookStories([newStory, ...lookbookStories]);
+    setStoryTitle('');
+    setStorySubtitle('');
+    setStoryCustomUrl('');
+  };
 
   // Popup draft
   const [popupDraft, setPopupDraft] = useState<PromoPopupConfig>(popupConfig);
@@ -257,9 +451,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     customImageUrl: '',
     stock: 20,
     sizes: ['S', 'M', 'L', 'XL'] as ProductSize[],
+    colors: [
+      { name: 'পাইন গ্রিন', hex: '#14332b', image: '/images/prod-polo.jpg' },
+      { name: 'ব্ল্যাক', hex: '#1f2421', image: '' },
+    ] as ProductColor[],
     hangingRack: true,
     featured: true,
   });
+
+  const [newColorName, setNewColorName] = useState('');
+  const [newColorHex, setNewColorHex] = useState('#14332b');
+  const [newColorImage, setNewColorImage] = useState('');
+
+  const handleAddColorVariant = () => {
+    if (!newColorName.trim()) return;
+    setFormState((prev) => ({
+      ...prev,
+      colors: [
+        ...prev.colors,
+        { name: newColorName.trim(), hex: newColorHex, image: newColorImage.trim() || undefined },
+      ],
+    }));
+    setNewColorName('');
+    setNewColorImage('');
+  };
 
   const stats = useMemo(() => {
     const validOrders = orders.filter((o) => o.status !== 'cancelled');
@@ -296,9 +511,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       customImageUrl: '',
       stock: 25,
       sizes: ['S', 'M', 'L', 'XL'],
+      colors: [{ name: 'পাইন গ্রিন', hex: '#14332b', image: '' }],
       hangingRack: true,
       featured: false,
     });
+    setNewColorName('');
+    setNewColorImage('');
     setProductModalOpen(true);
   };
 
@@ -319,9 +537,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       customImageUrl: isPreset ? '' : p.image,
       stock: p.stock,
       sizes: p.sizes,
+      colors: p.colors?.length ? p.colors.map((c) => ({ ...c })) : [{ name: 'স্ট্যান্ডার্ড', hex: '#14332b' }],
       hangingRack: p.hangingRack !== false,
       featured: !!p.featured,
     });
+    setNewColorName('');
+    setNewColorImage('');
     setProductModalOpen(true);
   };
 
@@ -329,6 +550,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     e.preventDefault();
     if (!formState.name.trim()) return;
     const finalImage = formState.customImageUrl.trim() || formState.image;
+    const finalColors =
+      formState.colors.length > 0
+        ? formState.colors
+        : [{ name: 'স্ট্যান্ডার্ড', hex: '#14332b' }];
     if (editingProduct) {
       onUpdateProduct({
         ...editingProduct,
@@ -344,6 +569,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         image: finalImage,
         stock: Number(formState.stock),
         sizes: formState.sizes.length ? formState.sizes : ['M', 'L'],
+        colors: finalColors,
         hangingRack: formState.hangingRack,
         featured: formState.featured,
       });
@@ -361,10 +587,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         description: formState.description.trim(),
         image: finalImage,
         sizes: formState.sizes.length ? formState.sizes : ['M', 'L'],
-        colors: [
-          { name: 'পাইন গ্রিন', hex: '#14332b' },
-          { name: 'ব্ল্যাক', hex: '#1f2421' },
-        ],
+        colors: finalColors,
         stock: Number(formState.stock),
         hangingRack: formState.hangingRack,
         featured: formState.featured,
@@ -470,6 +693,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setTimeout(() => setSavedNotice(false), 2500);
   };
 
+  // Must be declared BEFORE any conditional return (Rules of Hooks!)
+  const availableOrderMonths = useMemo(() => {
+    const set = new Set<string>();
+    orders.forEach((o) => {
+      if (o.createdAt && o.createdAt.length >= 7) {
+        set.add(o.createdAt.slice(0, 7));
+      }
+    });
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [orders]);
+
   /* ======================= LOGIN GATE ======================= */
   if (!authed) {
     return (
@@ -566,16 +800,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     );
   });
 
-  const availableOrderMonths = useMemo(() => {
-    const set = new Set<string>();
-    orders.forEach((o) => {
-      if (o.createdAt && o.createdAt.length >= 7) {
-        set.add(o.createdAt.slice(0, 7));
-      }
-    });
-    return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [orders]);
-
   const formatMonthLabel = (ym: string) => {
     const [year, month] = ym.split('-');
     const date = new Date(Number(year), Number(month) - 1, 1);
@@ -627,9 +851,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'products', label: isEn ? 'Products' : 'পণ্যসমূহ', icon: Package, badge: products.length },
     { id: 'orders', label: isEn ? 'Orders' : 'অর্ডারসমূহ', icon: ShoppingCart, badge: orders.length },
     { id: 'customers', label: isEn ? 'Customers' : 'গ্রাহকসমূহ', icon: Users, badge: stats.customerCount },
+    { id: 'emails', label: isEn ? 'Email Center' : 'ইমেইল সেন্টার', icon: Mail },
     { id: 'coupons', label: isEn ? 'Coupons & Offers' : 'কুপন ও অফার', icon: Tag, badge: settings.coupons.length },
     { id: 'slider', label: isEn ? 'Hero Slider' : 'হিরো স্লাইডার', icon: ImageIcon, badge: heroSlides.length },
     { id: 'popup', label: isEn ? 'Popup Control' : 'পপ-আপ কন্ট্রোল', icon: MessageSquare },
+    { id: 'content', label: isEn ? 'Guides & Lookbook' : 'গাইড ও লুকবুক', icon: BookOpen },
     { id: 'drops', label: isEn ? 'Drops & Events' : 'ড্রপ ও ইভেন্ট', icon: Calendar, badge: drops.length },
     { id: 'settings', label: isEn ? 'Store Settings' : 'স্টোর সেটিংস', icon: Settings },
   ];
@@ -706,17 +932,154 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* Main Content Area */}
       <main className="flex-1 min-w-0 p-4 sm:p-8 overflow-x-hidden">
-        {/* Top Mobile Actions */}
-        <div className="flex lg:hidden items-center justify-between mb-4">
-          <button
-            onClick={onExitAdmin}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-forest-900 bg-white px-3 py-1.5 rounded-full border border-canvas-200"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" /> {isEn ? 'Store' : 'স্টোর'}
-          </button>
-          <button onClick={() => setAuthed(false)} className="text-xs text-crimson-600 font-bold">
-            {isEn ? 'Logout' : 'লগআউট'}
-          </button>
+        {/* Admin Top Notification & Sound Bar */}
+        <div className="flex items-center justify-between gap-3 mb-5 pb-4 border-b border-canvas-200/80">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={onExitAdmin}
+              className="lg:hidden inline-flex items-center gap-1.5 text-xs font-bold text-forest-900 bg-white px-3 py-1.5 rounded-full border border-canvas-200"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> {isEn ? 'Store' : 'স্টোর'}
+            </button>
+            <span className="hidden sm:inline-flex items-center gap-2 text-xs font-medium text-forest-600">
+              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+              {isEn ? 'Live Dashboard Active' : 'লাইভ ড্যাশবোর্ড চালু আছে'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 relative">
+            {/* Test Notification Sound */}
+            <button
+              type="button"
+              onClick={onTestSound}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-canvas-200 hover:border-forest-900 text-xs font-bold text-forest-800 transition-colors"
+              title={isEn ? 'Test Notification Sound' : 'নোটিফিকেশন সাউন্ড টেস্ট করুন'}
+            >
+              <Volume2 className="h-3.5 w-3.5 text-gold-600" />
+              {isEn ? 'Test Sound' : 'সাউন্ড টেস্ট'}
+            </button>
+
+            {/* Mute/Unmute Sound Toggle */}
+            <button
+              type="button"
+              onClick={onToggleSound}
+              aria-label="Toggle Sound"
+              title={soundEnabled ? (isEn ? 'Mute sound' : 'সাউন্ড বন্ধ করুন') : (isEn ? 'Enable sound' : 'সাউন্ড চালু করুন')}
+              className={`h-9 w-9 rounded-full border flex items-center justify-center transition-colors ${
+                soundEnabled
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                  : 'bg-canvas-100 border-canvas-300 text-forest-600'
+              }`}
+            >
+              {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+            </button>
+
+            {/* Notification Bell + Unread Badge */}
+            <button
+              type="button"
+              onClick={() => setNotifOpen((prev) => !prev)}
+              aria-label="Notifications"
+              className="relative h-9 w-9 rounded-full bg-forest-900 text-gold-300 hover:bg-forest-800 flex items-center justify-center shadow-sm transition-colors"
+            >
+              <Bell className="h-4 w-4" />
+              {unreadNotifCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-crimson-500 text-white text-[10px] font-sans font-bold flex items-center justify-center border-2 border-canvas-100">
+                  {isEn ? unreadNotifCount : toBnNumber(unreadNotifCount)}
+                </span>
+              )}
+            </button>
+
+            <button
+              onClick={() => setAuthed(false)}
+              className="lg:hidden text-xs text-crimson-600 font-bold ml-1"
+            >
+              {isEn ? 'Logout' : 'লগআউট'}
+            </button>
+
+            {/* Notifications Dropdown Panel */}
+            {notifOpen && (
+              <div className="absolute right-0 top-12 z-50 w-80 sm:w-96 bg-white rounded-2xl border border-canvas-200 shadow-2xl overflow-hidden animate-megamenu">
+                <div className="px-4 py-3 bg-forest-900 text-white flex items-center justify-between">
+                  <span className="font-display font-bold text-sm">
+                    {isEn
+                      ? `Notifications (${unreadNotifCount} new)`
+                      : `নোটিফিকেশন (${toBnNumber(unreadNotifCount)}টি নতুন)`}
+                  </span>
+                  <div className="flex items-center gap-2 text-[11px]">
+                    {notifications.length > 0 && (
+                      <>
+                        <button
+                          onClick={onMarkAllNotificationsRead}
+                          className="text-gold-300 hover:underline font-bold"
+                        >
+                          {isEn ? 'Mark all read' : 'সব পড়া হয়েছে'}
+                        </button>
+                        <span className="opacity-40">|</span>
+                        <button
+                          onClick={onClearNotifications}
+                          className="text-canvas-300 hover:text-crimson-400"
+                        >
+                          {isEn ? 'Clear' : 'ক্লিয়ার'}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <div className="max-h-80 overflow-y-auto divide-y divide-canvas-100">
+                  {notifications.length === 0 ? (
+                    <div className="py-10 px-4 text-center text-xs text-forest-600">
+                      {isEn
+                        ? 'No new order or lead notifications yet.'
+                        : 'এখনো কোনো নতুন অর্ডার বা লিডের নোটিফিকেশন আসেনি।'}
+                    </div>
+                  ) : (
+                    notifications.map((n) => (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => {
+                          onMarkNotificationRead(n.id);
+                          setTab(n.type === 'order' ? 'orders' : 'customers');
+                          setNotifOpen(false);
+                        }}
+                        className={`w-full text-left px-4 py-3 flex items-start gap-3 hover:bg-canvas-50 transition-colors ${
+                          !n.read ? 'bg-gold-400/10' : 'bg-white'
+                        }`}
+                      >
+                        <span
+                          className={`mt-0.5 h-8 w-8 rounded-full flex items-center justify-center shrink-0 ${
+                            n.type === 'order'
+                              ? 'bg-crimson-500/15 text-crimson-600'
+                              : 'bg-emerald-100 text-emerald-700'
+                          }`}
+                        >
+                          {n.type === 'order' ? (
+                            <ShoppingCart className="h-4 w-4" />
+                          ) : (
+                            <Users className="h-4 w-4" />
+                          )}
+                        </span>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="font-display font-bold text-xs text-forest-900 truncate">
+                              {n.title}
+                            </p>
+                            {!n.read && (
+                              <span className="h-2 w-2 rounded-full bg-crimson-500 shrink-0" />
+                            )}
+                          </div>
+                          <p className="text-[11px] text-forest-600 truncate mt-0.5">
+                            {n.message}
+                          </p>
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* ===================== OVERVIEW ===================== */}
@@ -1016,7 +1379,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
                         <button
-                          onClick={() => onDeleteProduct(p.id)}
+                          onClick={() => requestDelete(p.name, () => onDeleteProduct(p.id))}
                           className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-canvas-100 hover:bg-crimson-500 hover:text-white transition-colors"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -1042,13 +1405,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   {isEn ? 'Search, update status, print invoices & export CSV' : 'কাস্টমার অর্ডারের অবস্থা আপডেট, প্রিন্ট ও এক্সপোর্ট করুন'}
                 </p>
               </div>
-              <button
-                onClick={handleExportOrdersCSV}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-forest-900 text-gold-300 font-display font-bold text-xs self-start sm:self-auto"
-              >
-                <Download className="h-4 w-4" />
-                {isEn ? 'Export Orders CSV' : 'অর্ডার CSV ডাউনলোড'}
-              </button>
+              <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto">
+                <button
+                  onClick={() =>
+                    setBulkEmailStage(orderFilter === 'all' ? 'pending' : orderFilter)
+                  }
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-gold-400 hover:bg-gold-500 text-forest-950 font-display font-bold text-xs transition-colors"
+                >
+                  <Mail className="h-4 w-4" />
+                  {orderFilter === 'all'
+                    ? isEn
+                      ? `Bulk Email Pending (${orders.filter((o) => o.status === 'pending').length})`
+                      : `সব পেন্ডিং-কে ১-ক্লিক ইমেইল (${toBnNumber(
+                          orders.filter((o) => o.status === 'pending').length
+                        )})`
+                    : isEn
+                    ? `Bulk Email ${getOrderStatusLabel(orderFilter, 'en')}`
+                    : `সব ${getOrderStatusLabel(orderFilter, 'bn')}-কে ইমেইল`}
+                </button>
+                <button
+                  onClick={handleExportOrdersCSV}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-forest-900 text-gold-300 font-display font-bold text-xs"
+                >
+                  <Download className="h-4 w-4" />
+                  {isEn ? 'Export Orders CSV' : 'অর্ডার CSV ডাউনলোড'}
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -1182,7 +1564,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <Eye className="h-3.5 w-3.5" /> {isEn ? 'View' : 'দেখুন'}
                         </button>
                         <button
-                          onClick={() => onDeleteOrder(order.id)}
+                          onClick={() =>
+                            requestDelete(`Order #${order.id}`, () => onDeleteOrder(order.id))
+                          }
                           className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-canvas-100 hover:bg-crimson-500 hover:text-white transition-colors"
                           title={isEn ? 'Delete order' : 'অর্ডার মুছুন'}
                         >
@@ -1266,7 +1650,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </td>
                         <td className="py-3 px-4 text-right">
                           <button
-                            onClick={() => onDeleteUser(customer.id)}
+                            onClick={() =>
+                              requestDelete(customer.name, () => onDeleteUser(customer.id))
+                            }
                             className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-canvas-100 hover:bg-crimson-500 hover:text-white transition-colors"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -1277,6 +1663,231 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   })}
                 </tbody>
               </table>
+            </div>
+          </div>
+        )}
+
+        {/* ===================== GOHIGHLEVEL-STYLE EMAIL CENTER ===================== */}
+        {tab === 'emails' && (
+          <div className="space-y-6 animate-hero-up">
+            <div>
+              <h1 className="font-display text-3xl font-bold text-forest-900">
+                {isEn ? 'Email Automation Center' : 'ইমেইল অটোমেশন সেন্টার'}
+              </h1>
+              <p className="text-sm text-forest-600">
+                {isEn
+                  ? 'Set sender identity, customize per-stage templates, and send 1-click bulk emails'
+                  : 'কোন ইমেইল ও নামে মেইল যাবে তা ঠিক করুন, প্রতিটি স্ট্যাটাসের আলাদা টেমপ্লেট সেট করুন এবং ১-ক্লিকে সবাইকে পাঠান'}
+              </p>
+            </div>
+
+            {/* 1. Sender Identity Profile */}
+            <div className="bg-white rounded-2xl border border-canvas-200 shadow-card p-6 space-y-4">
+              <h3 className="font-display text-lg font-bold text-forest-900">
+                {isEn ? 'Sender Profile (From Identity)' : 'প্রেরকের পরিচয় (From Name & Email)'}
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'From Name' : 'প্রেরকের নাম (From Name)'}
+                  </label>
+                  <input
+                    value={settingsDraft.emailSenderName ?? settings.emailSenderName ?? 'Metrix Lifestyle'}
+                    onChange={(e) =>
+                      setSettingsDraft({ ...settingsDraft, emailSenderName: e.target.value })
+                    }
+                    placeholder="Metrix Lifestyle"
+                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'From Email Address' : 'প্রেরকের ইমেইল (From Email)'}
+                  </label>
+                  <input
+                    type="email"
+                    value={settingsDraft.emailSenderAddress ?? settings.emailSenderAddress ?? settings.email}
+                    onChange={(e) =>
+                      setSettingsDraft({ ...settingsDraft, emailSenderAddress: e.target.value })
+                    }
+                    placeholder="metrixjerseys@gmail.com"
+                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'Reply-To Email' : 'রিপ্লাই-টু ইমেইল'}
+                  </label>
+                  <input
+                    type="email"
+                    value={settingsDraft.emailReplyTo ?? settings.emailReplyTo ?? settings.email}
+                    onChange={(e) =>
+                      setSettingsDraft({ ...settingsDraft, emailReplyTo: e.target.value })
+                    }
+                    placeholder="metrixjerseys@gmail.com"
+                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdateSettings({
+                      ...settings,
+                      emailSenderName: settingsDraft.emailSenderName ?? settings.emailSenderName,
+                      emailSenderAddress: settingsDraft.emailSenderAddress ?? settings.emailSenderAddress,
+                      emailReplyTo: settingsDraft.emailReplyTo ?? settings.emailReplyTo,
+                      emailTemplates: settingsDraft.emailTemplates ?? settings.emailTemplates,
+                    });
+                    setEmailSavedNotice(true);
+                    setTimeout(() => setEmailSavedNotice(false), 2400);
+                  }}
+                  className="px-5 py-2 rounded-full bg-forest-900 hover:bg-crimson-500 text-gold-300 hover:text-white font-display font-bold text-xs transition-colors"
+                >
+                  {isEn ? 'Save Email Settings' : 'ইমেইল সেটিংস সংরক্ষণ করুন'}
+                </button>
+                {emailSavedNotice && (
+                  <span className="text-xs font-bold text-emerald-700">✓ {isEn ? 'Saved!' : 'সংরক্ষিত!'}</span>
+                )}
+              </div>
+            </div>
+
+            {/* 2. 1-Click Bulk Send Cards by Status */}
+            <div>
+              <h3 className="font-display text-lg font-bold text-forest-900 mb-3">
+                {isEn ? '1-Click Bulk Email by Order Stage' : 'স্ট্যাটাস অনুযায়ী ১-ক্লিকে বাল্ক ইমেইল পাঠান'}
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                {(['pending', 'confirmed', 'shipped', 'delivered', 'cancelled'] as OrderStatus[]).map(
+                  (stage) => {
+                    const count = orders.filter((o) => o.status === stage).length;
+                    const emailCount = orders.filter(
+                      (o) => o.status === stage && getOrderRecipientEmail(o)
+                    ).length;
+                    return (
+                      <div
+                        key={stage}
+                        className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 ${ORDER_STATUS_META[stage].badgeClass}`}
+                      >
+                        <div>
+                          <p className="text-xs font-bold">{getOrderStatusLabel(stage, lang)}</p>
+                          <p className="font-display text-2xl font-bold mt-0.5">
+                            {isEn ? count : toBnNumber(count)}
+                          </p>
+                          <p className="text-[10px] opacity-80">
+                            {isEn ? `${emailCount} with email` : `${toBnNumber(emailCount)} জনের ইমেইল আছে`}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setBulkEmailStage(stage)}
+                          disabled={count === 0}
+                          className="w-full py-2 rounded-full bg-forest-900 hover:bg-crimson-500 disabled:opacity-40 text-gold-300 hover:text-white font-display font-bold text-[11px] inline-flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          <Send className="h-3 w-3" />
+                          {isEn ? 'Send All' : 'সবাইকে পাঠান'}
+                        </button>
+                      </div>
+                    );
+                  }
+                )}
+              </div>
+            </div>
+
+            {/* 3. Per-Stage Email Template Editor */}
+            <div className="bg-white rounded-2xl border border-canvas-200 shadow-card p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="font-display text-lg font-bold text-forest-900">
+                  {isEn ? 'Customize Email Templates per Stage' : 'প্রতিটি স্ট্যাটাসের আলাদা ইমেইল টেমপ্লেট'}
+                </h3>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {(['pending', 'confirmed', 'shipped', 'delivered', 'cancelled'] as OrderStatus[]).map(
+                    (st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => setEditingTemplateStage(st)}
+                        className={`px-3 py-1 rounded-full text-xs font-bold transition-colors ${
+                          editingTemplateStage === st
+                            ? 'bg-forest-900 text-gold-300'
+                            : 'bg-canvas-100 text-forest-700'
+                        }`}
+                      >
+                        {getOrderStatusLabel(st, lang)}
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
+
+              <div className="text-[11px] text-forest-600 bg-canvas-100 rounded-xl px-3.5 py-2">
+                <strong>{isEn ? 'Merge Variables:' : 'ডায়নামিক ট্যাগ:'}</strong>{' '}
+                <code>{'{{name}}'}</code>, <code>{'{{order_id}}'}</code>, <code>{'{{total}}'}</code>,{' '}
+                <code>{'{{items}}'}</code>, <code>{'{{address}}'}</code>, <code>{'{{city}}'}</code>,{' '}
+                <code>{'{{phone}}'}</code>, <code>{'{{sender_name}}'}</code>
+              </div>
+
+              {(() => {
+                const currentTpl =
+                  settingsDraft.emailTemplates?.[editingTemplateStage] ||
+                  getStageTemplate(editingTemplateStage);
+                const updateTpl = (field: 'subject' | 'body', value: string) => {
+                  const base = settingsDraft.emailTemplates || settings.emailTemplates || ({} as Record<OrderStatus, { subject: string; body: string }>);
+                  setSettingsDraft({
+                    ...settingsDraft,
+                    emailTemplates: {
+                      ...base,
+                      [editingTemplateStage]: {
+                        ...currentTpl,
+                        [field]: value,
+                      },
+                    },
+                  });
+                };
+                return (
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-bold text-forest-900 mb-1">
+                        {isEn ? 'Subject Line' : 'ইমেইল সাবজেক্ট'}
+                      </label>
+                      <input
+                        value={currentTpl.subject}
+                        onChange={(e) => updateTpl('subject', e.target.value)}
+                        className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-forest-900 mb-1">
+                        {isEn ? 'Email Body' : 'ইমেইল মেসেজ'}
+                      </label>
+                      <textarea
+                        rows={7}
+                        value={currentTpl.body}
+                        onChange={(e) => updateTpl('body', e.target.value)}
+                        className="w-full p-3 rounded-xl border border-canvas-300 text-sm leading-relaxed"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUpdateSettings({
+                          ...settings,
+                          emailSenderName: settingsDraft.emailSenderName ?? settings.emailSenderName,
+                          emailSenderAddress: settingsDraft.emailSenderAddress ?? settings.emailSenderAddress,
+                          emailReplyTo: settingsDraft.emailReplyTo ?? settings.emailReplyTo,
+                          emailTemplates: settingsDraft.emailTemplates ?? settings.emailTemplates,
+                        });
+                        setEmailSavedNotice(true);
+                        setTimeout(() => setEmailSavedNotice(false), 2400);
+                      }}
+                      className="px-6 py-2.5 rounded-full bg-crimson-500 hover:bg-crimson-600 text-white font-display font-bold text-xs"
+                    >
+                      {isEn ? 'Save Stage Template' : 'এই স্ট্যাটাসের টেমপ্লেট সেভ করুন'}
+                    </button>
+                  </div>
+                );
+              })()}
             </div>
           </div>
         )}
@@ -1373,7 +1984,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       {c.active ? (isEn ? 'Pause' : 'বন্ধ') : isEn ? 'Enable' : 'চালু'}
                     </button>
                     <button
-                      onClick={() => handleDeleteCoupon(c.code)}
+                      onClick={() =>
+                        requestDelete(`Coupon ${c.code}`, () => handleDeleteCoupon(c.code))
+                      }
                       className="h-8 w-8 rounded-full hover:bg-crimson-500/10 text-crimson-600 flex items-center justify-center"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -1475,8 +2088,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   value={slideCustomUrl}
                   onChange={(e) => setSlideCustomUrl(e.target.value)}
                   placeholder={isEn ? 'Or Custom Image URL' : 'অথবা কাস্টম ইমেজ URL'}
-                  className="h-10 px-3 rounded-xl border border-canvas-300 text-sm sm:col-span-2"
+                  className="h-10 px-3 rounded-xl border border-canvas-300 text-sm"
                 />
+                <label className="h-10 px-3 rounded-xl border border-dashed border-forest-900/40 bg-canvas-50 hover:bg-canvas-100 text-forest-900 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                  <Upload className="h-3.5 w-3.5 text-crimson-500" />
+                  {isEn ? 'Upload WebP' : 'ছবি আপলোড (WebP)'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) =>
+                      handleWebPUpload(e.target.files?.[0], (url) => setSlideCustomUrl(url), 1600)
+                    }
+                  />
+                </label>
                 <button
                   type="submit"
                   className="h-10 rounded-xl bg-forest-900 hover:bg-crimson-500 text-gold-300 hover:text-white font-display font-bold text-sm transition-colors"
@@ -1484,6 +2109,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   + {isEn ? 'Add Slide' : 'স্লাইড যোগ'}
                 </button>
               </div>
+              {webpStatus && (
+                <p className="text-xs font-bold text-emerald-700">{webpStatus}</p>
+              )}
             </form>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -1512,9 +2140,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </span>
                   </div>
                   <div className="p-4 flex-1 flex flex-col justify-between gap-3">
-                    <div>
-                      <p className="text-[11px] text-forest-600 truncate">{slide.eyebrow}</p>
-                      <h4 className="font-display font-bold text-lg text-forest-900 mt-0.5">
+                    <div className="space-y-2">
+                      <div>
+                        <label className="block text-[10px] font-bold text-forest-600 mb-0.5">
+                          {isEn ? 'Top Badge Text (Eyebrow)' : 'উপরের ব্যাজ টেক্সট'}
+                        </label>
+                        <input
+                          value={slide.eyebrow}
+                          onChange={(e) =>
+                            onUpdateHeroSlides(
+                              heroSlides.map((s) =>
+                                s.id === slide.id ? { ...s, eyebrow: e.target.value } : s
+                              )
+                            )
+                          }
+                          className="w-full h-8 px-2.5 rounded-lg border border-canvas-300 text-xs text-forest-900 focus:outline-none focus:border-forest-900"
+                        />
+                      </div>
+                      <h4 className="font-display font-bold text-lg text-forest-900">
                         {slide.title}{' '}
                         <span className="text-crimson-600">{slide.highlight}</span>
                       </h4>
@@ -1544,7 +2187,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           {slide.active ? (isEn ? 'Hide' : 'বন্ধ') : isEn ? 'Show' : 'চালু'}
                         </button>
                         <button
-                          onClick={() => handleDeleteSlide(slide.id)}
+                          onClick={() =>
+                            requestDelete(slide.title, () => handleDeleteSlide(slide.id))
+                          }
                           disabled={heroSlides.length <= 1}
                           className="h-7 w-7 rounded-full hover:bg-crimson-500/10 text-crimson-600 disabled:opacity-30 flex items-center justify-center"
                         >
@@ -1722,6 +2367,265 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </form>
         )}
 
+        {/* ===================== CONTENT CONTROL (GUIDES & LOOKBOOK) ===================== */}
+        {tab === 'content' && (
+          <div className="space-y-8 animate-hero-up">
+            {/* Section 1: কেনার আগে জানুন */}
+            <div className="space-y-4">
+              <div>
+                <h1 className="font-display text-3xl font-bold text-forest-900">
+                  {isEn ? 'Guides ("Know Before You Buy")' : 'কেনার আগে জানুন (গাইড ও প্রশ্নোত্তর)'}
+                </h1>
+                <p className="text-sm text-forest-600">
+                  {isEn
+                    ? 'The first guide appears as the large left featured image on homepage'
+                    : 'প্রথম গাইডটি হোমপেজের বামদিকের বড় ফিচার ছবি হিসেবে দেখাবে'}
+                </p>
+              </div>
+
+              <form
+                onSubmit={handleAddGuide}
+                className="bg-white rounded-2xl border border-canvas-200 shadow-card p-5 space-y-3"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input
+                    required
+                    value={guideTitle}
+                    onChange={(e) => setGuideTitle(e.target.value)}
+                    placeholder={isEn ? 'Question / Guide Title *' : 'প্রশ্ন বা গাইডের শিরোনাম *'}
+                    className="sm:col-span-2 h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                  <input
+                    value={guideTag}
+                    onChange={(e) => setGuideTag(e.target.value)}
+                    placeholder={isEn ? 'Tag' : 'ট্যাগ (যেমন: ফ্যাব্রিক)'}
+                    className="h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+                <textarea
+                  rows={4}
+                  value={guideContent}
+                  onChange={(e) => setGuideContent(e.target.value)}
+                  placeholder={isEn ? 'Full detailed answer / article content...' : 'প্রশ্নের বিস্তারিত উত্তর / বিবরণ লিখুন...'}
+                  className="w-full p-3 rounded-xl border border-canvas-300 text-sm"
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <select
+                    value={guideImage}
+                    onChange={(e) => setGuideImage(e.target.value)}
+                    className="h-10 px-2 rounded-xl border border-canvas-300 text-sm"
+                  >
+                    {IMAGE_PRESETS.map((p) => (
+                      <option key={p.value} value={p.value}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    value={guideCustomUrl}
+                    onChange={(e) => setGuideCustomUrl(e.target.value)}
+                    placeholder={isEn ? 'Or Custom Image URL' : 'অথবা কাস্টম ছবির URL'}
+                    className="h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                  <label className="h-10 px-3 rounded-xl border border-dashed border-forest-900/40 bg-canvas-50 hover:bg-canvas-100 text-forest-900 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                    <Upload className="h-3.5 w-3.5 text-crimson-500" />
+                    {isEn ? 'Upload WebP' : 'ছবি (WebP)'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) =>
+                        handleWebPUpload(e.target.files?.[0], (url) => setGuideCustomUrl(url), 1200)
+                      }
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    className="h-10 rounded-xl bg-forest-900 hover:bg-crimson-500 text-gold-300 hover:text-white font-display font-bold text-sm"
+                  >
+                    {editingGuideId
+                      ? isEn
+                        ? 'Update Guide'
+                        : 'আপডেট করুন'
+                      : `+ ${isEn ? 'Add Guide' : 'গাইড যোগ'}`}
+                  </button>
+                </div>
+                {editingGuideId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingGuideId(null);
+                      setGuideTitle('');
+                      setGuideCustomUrl('');
+                      setGuideContent('');
+                    }}
+                    className="text-xs text-crimson-600 font-bold hover:underline"
+                  >
+                    {isEn ? 'Cancel Editing' : 'এডিট বাতিল করুন'}
+                  </button>
+                )}
+              </form>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {styleGuides.map((g, idx) => (
+                  <div
+                    key={g.id}
+                    className="bg-white rounded-2xl border border-canvas-200 p-3.5 flex items-start gap-3"
+                  >
+                    <img
+                      src={g.image}
+                      alt={g.title}
+                      className="h-16 w-16 rounded-xl object-cover shrink-0"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {idx === 0 ? (
+                          <span className="px-2 py-0.5 rounded-full bg-gold-400 text-forest-950 text-[10px] font-bold">
+                            {isEn ? 'Left Featured' : 'বাম ফিচার'}
+                          </span>
+                        ) : (
+                          <button
+                            onClick={() => handleMakeGuideFeatured(g.id)}
+                            className="px-2 py-0.5 rounded-full bg-canvas-100 hover:bg-gold-400 text-forest-700 hover:text-forest-950 text-[10px] font-bold transition-colors"
+                          >
+                            {isEn ? 'Make Left Featured' : 'বামে ফিচার করুন'}
+                          </button>
+                        )}
+                        <span className="text-[11px] text-crimson-600 font-bold">{g.tag}</span>
+                      </div>
+                      <p className="font-display font-bold text-sm text-forest-900 truncate mt-0.5">
+                        {g.title}
+                      </p>
+                      <p className="text-xs text-forest-600 line-clamp-1">{g.content}</p>
+                    </div>
+                    <div className="flex flex-col gap-1 shrink-0">
+                      <button
+                        onClick={() => handleEditGuide(g)}
+                        className="h-7 w-7 rounded-lg bg-canvas-100 hover:bg-forest-900 hover:text-gold-300 flex items-center justify-center"
+                        title={isEn ? 'Edit' : 'এডিট'}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        onClick={() =>
+                          requestDelete(g.title, () =>
+                            onUpdateStyleGuides(styleGuides.filter((x) => x.id !== g.id))
+                          )
+                        }
+                        disabled={styleGuides.length <= 1}
+                        className="h-7 w-7 rounded-lg hover:bg-crimson-500/10 text-crimson-600 disabled:opacity-30 flex items-center justify-center"
+                        title={isEn ? 'Delete' : 'মুছুন'}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Section 2: একটা স্টাইল কাহিনী (Lookbook) */}
+            <div className="space-y-4 pt-6 border-t border-canvas-200">
+              <div>
+                <h2 className="font-display text-2xl font-bold text-forest-900">
+                  {isEn ? 'Lookbook Stories ("A Style Story")' : 'একটা স্টাইল কাহিনী (লুকবুক)'}
+                </h2>
+                <p className="text-sm text-forest-600">
+                  {isEn
+                    ? 'Manage stories shown in the dark lookbook section'
+                    : 'ডার্ক লুকবুক সেকশনের গল্প ও ছবি এখান থেকে নিয়ন্ত্রণ করুন'}
+                </p>
+              </div>
+
+              <form
+                onSubmit={handleAddStory}
+                className="bg-white rounded-2xl border border-canvas-200 shadow-card p-5 space-y-3"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input
+                    required
+                    value={storyTitle}
+                    onChange={(e) => setStoryTitle(e.target.value)}
+                    placeholder={isEn ? 'Story Title *' : 'কাহিনীর শিরোনাম *'}
+                    className="sm:col-span-2 h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                  <input
+                    value={storyDate}
+                    onChange={(e) => setStoryDate(e.target.value)}
+                    placeholder={isEn ? 'Date' : 'তারিখ/মাস'}
+                    className="h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+                <textarea
+                  rows={2}
+                  value={storySubtitle}
+                  onChange={(e) => setStorySubtitle(e.target.value)}
+                  placeholder={isEn ? 'Story summary...' : 'কাহিনীর সংক্ষিপ্ত বিবরণ...'}
+                  className="w-full p-3 rounded-xl border border-canvas-300 text-sm"
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <select
+                    value={storyImage}
+                    onChange={(e) => setStoryImage(e.target.value)}
+                    className="h-10 px-2 rounded-xl border border-canvas-300 text-sm"
+                  >
+                    {IMAGE_PRESETS.map((p) => (
+                      <option key={p.value} value={p.value}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    value={storyCustomUrl}
+                    onChange={(e) => setStoryCustomUrl(e.target.value)}
+                    placeholder={isEn ? 'Or Custom Image URL' : 'অথবা কাস্টম ছবির URL'}
+                    className="sm:col-span-2 h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                  <button
+                    type="submit"
+                    className="h-10 rounded-xl bg-forest-900 hover:bg-crimson-500 text-gold-300 hover:text-white font-display font-bold text-sm"
+                  >
+                    + {isEn ? 'Add Story' : 'কাহিনী যোগ করুন'}
+                  </button>
+                </div>
+              </form>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {lookbookStories.map((st) => (
+                  <div
+                    key={st.id}
+                    className="bg-white rounded-2xl border border-canvas-200 p-3.5 flex items-center gap-3"
+                  >
+                    <img
+                      src={st.image}
+                      alt={st.title}
+                      className="h-16 w-20 rounded-xl object-cover shrink-0"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <p className="font-display font-bold text-base text-forest-900 truncate">
+                        {st.title}
+                      </p>
+                      <p className="text-[11px] text-crimson-600">{st.date} · {st.author}</p>
+                      <p className="text-xs text-forest-600 line-clamp-1">{st.subtitle}</p>
+                    </div>
+                    <button
+                      onClick={() =>
+                        requestDelete(st.title, () =>
+                          onUpdateLookbookStories(lookbookStories.filter((x) => x.id !== st.id))
+                        )
+                      }
+                      disabled={lookbookStories.length <= 1}
+                      className="h-8 w-8 rounded-lg hover:bg-crimson-500/10 text-crimson-600 disabled:opacity-30 flex items-center justify-center shrink-0"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* ===================== DROPS & EVENTS ===================== */}
         {tab === 'drops' && (
           <div className="space-y-6 animate-hero-up">
@@ -1806,7 +2710,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <p className="font-display font-bold text-base text-forest-900 truncate">{d.title}</p>
                   </div>
                   <button
-                    onClick={() => onDeleteDrop(d.id)}
+                    onClick={() => requestDelete(d.title, () => onDeleteDrop(d.id))}
                     className="h-8 w-8 rounded-lg hover:bg-crimson-500/10 text-crimson-600 flex items-center justify-center"
                   >
                     <Trash2 className="h-4 w-4" />
@@ -1873,6 +2777,44 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <input
                     value={settingsDraft.facebookUrl}
                     onChange={(e) => setSettingsDraft({ ...settingsDraft, facebookUrl: e.target.value })}
+                    placeholder="https://www.facebook.com/..."
+                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+              </div>
+
+              {/* Extra Social Media Links */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'Instagram URL' : 'ইনস্টাগ্রাম লিংক'}
+                  </label>
+                  <input
+                    value={settingsDraft.instagramUrl || ''}
+                    onChange={(e) => setSettingsDraft({ ...settingsDraft, instagramUrl: e.target.value })}
+                    placeholder="https://instagram.com/..."
+                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'YouTube Channel URL' : 'ইউটিউব লিংক'}
+                  </label>
+                  <input
+                    value={settingsDraft.youtubeUrl || ''}
+                    onChange={(e) => setSettingsDraft({ ...settingsDraft, youtubeUrl: e.target.value })}
+                    placeholder="https://youtube.com/..."
+                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-forest-900 mb-1">
+                    {isEn ? 'WhatsApp Link' : 'হোয়াটসঅ্যাপ লিংক'}
+                  </label>
+                  <input
+                    value={settingsDraft.whatsappUrl || ''}
+                    onChange={(e) => setSettingsDraft({ ...settingsDraft, whatsappUrl: e.target.value })}
+                    placeholder="https://wa.me/8801..."
                     className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
                   />
                 </div>
@@ -1943,6 +2885,107 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               </div>
 
+              {/* Brand Logos & Favicon Control (Auto WebP Upload!) */}
+              <div className="pt-4 border-t border-canvas-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-display font-bold text-base text-forest-900">
+                    {isEn ? 'Logo & Favicon Control (Auto WebP)' : 'লোগো ও ফ্যাভিকন কন্ট্রোল (অটো WebP)'}
+                  </h3>
+                  {webpStatus && (
+                    <span className="text-xs font-bold text-emerald-700">{webpStatus}</span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  {/* Light Navbar Logo */}
+                  <div className="p-3 rounded-xl border border-canvas-200 bg-canvas-50 space-y-2">
+                    <p className="text-[11px] font-bold text-forest-800">
+                      {isEn ? 'Main Logo (Light BG)' : 'মেইন লোগো (সাদা ব্যাকগ্রাউন্ড)'}
+                    </p>
+                    <div className="h-12 bg-white rounded-lg border border-canvas-200 flex items-center justify-center p-1.5">
+                      <img
+                        src={settingsDraft.logoUrl || '/images/metrix-logo.png'}
+                        alt="Main Logo"
+                        className="h-full w-auto object-contain"
+                      />
+                    </div>
+                    <label className="w-full py-1.5 rounded-lg bg-forest-900 hover:bg-crimson-500 text-gold-300 hover:text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors">
+                      <Upload className="h-3 w-3" /> {isEn ? 'Upload (WebP)' : 'আপলোড (WebP)'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) =>
+                          handleWebPUpload(
+                            e.target.files?.[0],
+                            (url) => setSettingsDraft({ ...settingsDraft, logoUrl: url }),
+                            500
+                          )
+                        }
+                      />
+                    </label>
+                  </div>
+
+                  {/* Dark Footer White Logo */}
+                  <div className="p-3 rounded-xl border border-canvas-200 bg-canvas-50 space-y-2">
+                    <p className="text-[11px] font-bold text-forest-800">
+                      {isEn ? 'White Logo (Dark BG)' : 'সাদা লোগো (ডার্ক ব্যাকগ্রাউন্ড)'}
+                    </p>
+                    <div className="h-12 bg-forest-900 rounded-lg flex items-center justify-center p-1.5">
+                      <img
+                        src={settingsDraft.logoWhiteUrl || '/images/metrix-logo-white.png'}
+                        alt="White Logo"
+                        className="h-full w-auto object-contain"
+                      />
+                    </div>
+                    <label className="w-full py-1.5 rounded-lg bg-forest-900 hover:bg-crimson-500 text-gold-300 hover:text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors">
+                      <Upload className="h-3 w-3" /> {isEn ? 'Upload (WebP)' : 'আপলোড (WebP)'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) =>
+                          handleWebPUpload(
+                            e.target.files?.[0],
+                            (url) => setSettingsDraft({ ...settingsDraft, logoWhiteUrl: url }),
+                            500
+                          )
+                        }
+                      />
+                    </label>
+                  </div>
+
+                  {/* Favicon */}
+                  <div className="p-3 rounded-xl border border-canvas-200 bg-canvas-50 space-y-2">
+                    <p className="text-[11px] font-bold text-forest-800">
+                      {isEn ? 'Favicon (Browser Tab)' : 'ফ্যাভিকন (ব্রাউজার ট্যাব)'}
+                    </p>
+                    <div className="h-12 bg-white rounded-lg border border-canvas-200 flex items-center justify-center p-2">
+                      <img
+                        src={settingsDraft.faviconUrl || '/images/favicon.png'}
+                        alt="Favicon"
+                        className="h-8 w-8 object-contain"
+                      />
+                    </div>
+                    <label className="w-full py-1.5 rounded-lg bg-forest-900 hover:bg-crimson-500 text-gold-300 hover:text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors">
+                      <Upload className="h-3 w-3" /> {isEn ? 'Upload (WebP)' : 'আপলোড (WebP)'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) =>
+                          handleWebPUpload(
+                            e.target.files?.[0],
+                            (url) => setSettingsDraft({ ...settingsDraft, faviconUrl: url }),
+                            128
+                          )
+                        }
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
               <div className="pt-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <button
@@ -1961,7 +3004,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                 <button
                   type="button"
-                  onClick={onResetAllData}
+                  onClick={() =>
+                    requestDelete(
+                      isEn ? 'ALL Demo Data (Reset Store)' : 'সব ডেমো ডেটা (স্টোর রিসেট)',
+                      onResetAllData
+                    )
+                  }
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-crimson-500/30 text-crimson-600 hover:bg-crimson-500/10 text-xs font-bold transition-colors"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
@@ -2066,33 +3114,56 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-forest-900 mb-1">
-                    {isEn ? 'Preset Image' : 'ছবি নির্বাচন'}
-                  </label>
-                  <select
-                    value={formState.image}
-                    onChange={(e) => setFormState({ ...formState, image: e.target.value })}
-                    className="w-full h-10 px-2 rounded-xl border border-canvas-300 text-sm"
-                  >
-                    {IMAGE_PRESETS.map((p) => (
-                      <option key={p.value} value={p.value}>
-                        {p.label}
-                      </option>
-                    ))}
-                  </select>
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-forest-900 mb-1">
+                      {isEn ? 'Preset Image' : 'ছবি নির্বাচন'}
+                    </label>
+                    <select
+                      value={formState.image}
+                      onChange={(e) => setFormState({ ...formState, image: e.target.value })}
+                      className="w-full h-10 px-2 rounded-xl border border-canvas-300 text-sm"
+                    >
+                      {IMAGE_PRESETS.map((p) => (
+                        <option key={p.value} value={p.value}>
+                          {p.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-forest-900 mb-1">
+                      {isEn ? 'Or Custom Image URL' : 'অথবা কাস্টম ছবির URL'}
+                    </label>
+                    <input
+                      value={formState.customImageUrl}
+                      onChange={(e) => setFormState({ ...formState, customImageUrl: e.target.value })}
+                      placeholder="https://..."
+                      className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-forest-900 mb-1">
-                    {isEn ? 'Or Custom Image URL' : 'অথবা কাস্টম ছবির URL'}
+                <div className="flex items-center justify-between gap-3">
+                  <label className="px-4 py-2 rounded-xl border border-dashed border-forest-900/40 bg-canvas-50 hover:bg-canvas-100 text-forest-900 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
+                    <Upload className="h-3.5 w-3.5 text-crimson-500" />
+                    {isEn ? 'Upload Image (Auto WebP)' : 'ছবি আপলোড (অটো WebP)'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) =>
+                        handleWebPUpload(
+                          e.target.files?.[0],
+                          (url) => setFormState((prev) => ({ ...prev, customImageUrl: url })),
+                          1000
+                        )
+                      }
+                    />
                   </label>
-                  <input
-                    value={formState.customImageUrl}
-                    onChange={(e) => setFormState({ ...formState, customImageUrl: e.target.value })}
-                    placeholder="https://..."
-                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
-                  />
+                  {webpStatus && (
+                    <span className="text-xs font-bold text-emerald-700">{webpStatus}</span>
+                  )}
                 </div>
               </div>
               <div>
@@ -2116,6 +3187,134 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   ))}
                 </div>
               </div>
+              {/* Per-Color Variants & Separate Images Manager */}
+              <div className="space-y-2.5 p-3.5 rounded-2xl bg-canvas-50 border border-canvas-200">
+                <p className="text-xs font-bold text-forest-900">
+                  {isEn ? 'Colors & Per-Color Images' : 'রঙ ও প্রতিটি রঙের আলাদা ছবি'}
+                </p>
+
+                <div className="space-y-2">
+                  {formState.colors.map((c, idx) => (
+                    <div
+                      key={`${c.name}-${idx}`}
+                      className="flex items-center gap-2 bg-white p-2 rounded-xl border border-canvas-200"
+                    >
+                      <input
+                        type="color"
+                        value={c.hex}
+                        onChange={(e) =>
+                          setFormState((prev) => ({
+                            ...prev,
+                            colors: prev.colors.map((col, i) =>
+                              i === idx ? { ...col, hex: e.target.value } : col
+                            ),
+                          }))
+                        }
+                        className="h-7 w-7 rounded cursor-pointer border-0 bg-transparent shrink-0"
+                      />
+                      <input
+                        value={c.name}
+                        onChange={(e) =>
+                          setFormState((prev) => ({
+                            ...prev,
+                            colors: prev.colors.map((col, i) =>
+                              i === idx ? { ...col, name: e.target.value } : col
+                            ),
+                          }))
+                        }
+                        placeholder={isEn ? 'Color name' : 'রঙের নাম'}
+                        className="w-24 h-8 px-2 rounded-lg border border-canvas-300 text-xs shrink-0"
+                      />
+                      <input
+                        value={c.image || ''}
+                        onChange={(e) =>
+                          setFormState((prev) => ({
+                            ...prev,
+                            colors: prev.colors.map((col, i) =>
+                              i === idx ? { ...col, image: e.target.value } : col
+                            ),
+                          }))
+                        }
+                        placeholder={isEn ? 'Image URL for this color' : 'এই রঙের ছবির URL'}
+                        className="flex-1 min-w-0 h-8 px-2 rounded-lg border border-canvas-300 text-xs"
+                      />
+                      {c.image && (
+                        <img
+                          src={c.image}
+                          alt={c.name}
+                          className="h-8 w-8 rounded-lg object-cover border border-canvas-200 shrink-0"
+                        />
+                      )}
+                      <label
+                        title={isEn ? 'Upload WebP for this color' : 'এই রঙের ছবি আপলোড (WebP)'}
+                        className="h-8 w-8 rounded-lg bg-canvas-100 hover:bg-forest-900 hover:text-gold-300 flex items-center justify-center cursor-pointer shrink-0"
+                      >
+                        <Upload className="h-3.5 w-3.5" />
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) =>
+                            handleWebPUpload(
+                              e.target.files?.[0],
+                              (url) =>
+                                setFormState((prev) => ({
+                                  ...prev,
+                                  colors: prev.colors.map((col, i) =>
+                                    i === idx ? { ...col, image: url } : col
+                                  ),
+                                })),
+                              900
+                            )
+                          }
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormState((prev) => ({
+                            ...prev,
+                            colors: prev.colors.filter((_, i) => i !== idx),
+                          }))
+                        }
+                        className="h-8 w-8 rounded-lg hover:bg-crimson-500/10 text-crimson-600 flex items-center justify-center shrink-0"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Add New Color Row */}
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <input
+                    type="color"
+                    value={newColorHex}
+                    onChange={(e) => setNewColorHex(e.target.value)}
+                    className="h-8 w-8 rounded cursor-pointer border border-canvas-300"
+                  />
+                  <input
+                    value={newColorName}
+                    onChange={(e) => setNewColorName(e.target.value)}
+                    placeholder={isEn ? 'New color name' : 'নতুন রঙের নাম'}
+                    className="w-28 h-8 px-2.5 rounded-lg border border-canvas-300 text-xs bg-white"
+                  />
+                  <input
+                    value={newColorImage}
+                    onChange={(e) => setNewColorImage(e.target.value)}
+                    placeholder={isEn ? 'Color image URL (optional)' : 'ছবির URL (ঐচ্ছিক)'}
+                    className="flex-1 min-w-[120px] h-8 px-2.5 rounded-lg border border-canvas-300 text-xs bg-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddColorVariant}
+                    className="h-8 px-3 rounded-lg bg-forest-900 hover:bg-crimson-500 text-gold-300 hover:text-white text-xs font-bold transition-colors"
+                  >
+                    + {isEn ? 'Add Color' : 'রঙ যোগ'}
+                  </button>
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-bold text-forest-900 mb-1">
                   {isEn ? 'Description' : 'বিবরণ'}
@@ -2272,6 +3471,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="p-5 overflow-y-auto space-y-3 text-sm">
                 <div className="bg-canvas-100 rounded-xl p-3 text-xs space-y-1">
                   <p>
+                    <strong>{isEn ? 'From:' : 'প্রেরক:'}</strong>{' '}
+                    {draft.fromName} &lt;{draft.fromEmail}&gt;
+                  </p>
+                  <p>
                     <strong>{isEn ? 'To:' : 'প্রাপক:'}</strong>{' '}
                     {draft.to || (isEn ? '(No email saved — enter manually in mail app)' : '(ইমেইল নেই — মেইল অ্যাপে লিখুন)')}
                   </p>
@@ -2334,6 +3537,210 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         );
       })()}
+
+      {/* ===================== 1-CLICK BULK STAGE EMAIL MODAL ===================== */}
+      {bulkEmailStage && (() => {
+        const targetOrders = orders.filter((o) => o.status === bulkEmailStage);
+        const recipients = Array.from(
+          new Set(targetOrders.map((o) => getOrderRecipientEmail(o)).filter(Boolean))
+        );
+        const tpl = getStageTemplate(bulkEmailStage);
+        const senderName = settings.emailSenderName || 'Metrix Lifestyle';
+        const senderEmail = settings.emailSenderAddress || settings.email || 'metrixjerseys@gmail.com';
+        const previewSubject = renderTemplate(tpl.subject, targetOrders[0]);
+        const previewBody = renderTemplate(tpl.body, targetOrders[0]);
+        const bccMailto = `mailto:${encodeURIComponent(senderEmail)}?bcc=${encodeURIComponent(
+          recipients.join(',')
+        )}&subject=${encodeURIComponent(previewSubject)}&body=${encodeURIComponent(previewBody)}`;
+
+        return (
+          <div
+            className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-forest-950/75 backdrop-blur-sm animate-fade-in"
+            onClick={() => setBulkEmailStage(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-xl bg-white rounded-[26px] shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+            >
+              <div className="px-6 py-4 bg-forest-900 text-white flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <Mail className="h-5 w-5 text-gold-400" />
+                  <h3 className="font-display text-lg font-bold">
+                    {isEn
+                      ? `Bulk Email: ${getOrderStatusLabel(bulkEmailStage, 'en')} (${targetOrders.length})`
+                      : `বাল্ক ইমেইল: ${getOrderStatusLabel(bulkEmailStage, 'bn')} (${toBnNumber(
+                          targetOrders.length
+                        )}টি অর্ডার)`}
+                  </h3>
+                </div>
+                <button onClick={() => setBulkEmailStage(null)}>
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="p-5 overflow-y-auto space-y-4 text-sm">
+                <div className="bg-canvas-100 rounded-xl p-3.5 text-xs space-y-1.5">
+                  <p>
+                    <strong>{isEn ? 'From:' : 'প্রেরক:'}</strong> {senderName} &lt;{senderEmail}&gt;
+                  </p>
+                  <p>
+                    <strong>{isEn ? 'Recipients (BCC):' : 'প্রাপক তালিকা (BCC):'}</strong>{' '}
+                    {recipients.length > 0
+                      ? recipients.join(', ')
+                      : isEn
+                      ? 'No emails saved in this stage yet'
+                      : 'এই স্ট্যাটাসের অর্ডারে কোনো ইমেইল পাওয়া যায়নি'}
+                  </p>
+                  <p>
+                    <strong>{isEn ? 'Subject:' : 'বিষয়:'}</strong> {previewSubject}
+                  </p>
+                </div>
+
+                <textarea
+                  readOnly
+                  rows={8}
+                  value={previewBody}
+                  className="w-full p-3.5 rounded-xl border border-canvas-300 bg-canvas-50 text-xs leading-relaxed text-forest-900"
+                />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(recipients.join(', '));
+                      setCopiedEmail(true);
+                      setTimeout(() => setCopiedEmail(false), 2000);
+                    }}
+                    className="py-2.5 px-4 rounded-full border border-canvas-300 hover:border-forest-900 text-forest-900 font-display font-bold text-xs inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    {copiedEmail
+                      ? isEn
+                        ? 'Emails Copied!'
+                        : 'ইমেইল কপি হয়েছে!'
+                      : isEn
+                      ? 'Copy All Emails'
+                      : 'সব ইমেইল কপি করুন'}
+                  </button>
+
+                  <a
+                    href={bccMailto}
+                    onClick={() => {
+                      onBulkMarkEmailsSent(targetOrders.map((o) => o.id));
+                      setBulkEmailStage(null);
+                    }}
+                    className="py-2.5 px-4 rounded-full bg-crimson-500 hover:bg-crimson-600 text-white font-display font-bold text-xs inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    {isEn ? 'Send All in 1 Click (BCC)' : '১-ক্লিকে সবাইকে পাঠান (BCC)'}
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ===================== 2-STEP DELETE CONFIRMATION MODAL ===================== */}
+      {pendingDelete && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-forest-950/75 backdrop-blur-sm animate-fade-in"
+          onClick={() => setPendingDelete(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white rounded-[26px] shadow-2xl overflow-hidden"
+          >
+            <div
+              className={`px-6 py-4 text-white flex items-center justify-between ${
+                pendingDelete.step === 2 ? 'bg-crimson-600' : 'bg-forest-900'
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                <AlertTriangle className="h-5 w-5 text-gold-300" />
+                <h3 className="font-display text-lg font-bold">
+                  {pendingDelete.step === 1
+                    ? isEn
+                      ? 'Confirm Delete (Step 1 of 2)'
+                      : 'মুছে ফেলার নিশ্চিতকরণ (ধাপ ১/২)'
+                    : isEn
+                    ? 'Final Warning (Step 2 of 2)'
+                    : 'চূড়ান্ত সতর্কতা (ধাপ ২/২)'}
+                </h3>
+              </div>
+              <button onClick={() => setPendingDelete(null)}>
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              {pendingDelete.step === 1 ? (
+                <p className="text-sm text-forest-800 leading-relaxed">
+                  {isEn ? (
+                    <>
+                      Are you sure you want to delete{' '}
+                      <strong className="text-crimson-600">"{pendingDelete.label}"</strong>? You will
+                      be asked to confirm one more time.
+                    </>
+                  ) : (
+                    <>
+                      আপনি কি নিশ্চিত যে{' '}
+                      <strong className="text-crimson-600">"{pendingDelete.label}"</strong> মুছে
+                      ফেলতে চান? চূড়ান্ত করার আগে আরও একবার নিশ্চিত করতে হবে।
+                    </>
+                  )}
+                </p>
+              ) : (
+                <div className="p-4 rounded-2xl bg-crimson-500/10 border border-crimson-500/30 text-sm text-crimson-700 leading-relaxed">
+                  {isEn ? (
+                    <>
+                      <strong>Final Confirmation:</strong> Deleting{' '}
+                      <strong>"{pendingDelete.label}"</strong> is permanent and cannot be undone.
+                    </>
+                  ) : (
+                    <>
+                      <strong>চূড়ান্ত নিশ্চিতকরণ:</strong>{' '}
+                      <strong>"{pendingDelete.label}"</strong> স্থায়ীভাবে মুছে যাবে এবং এটি আর ফেরত
+                      আনা যাবে না।
+                    </>
+                  )}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingDelete(null)}
+                  className="px-5 py-2.5 rounded-full border border-canvas-300 text-forest-800 font-display font-bold text-xs hover:bg-canvas-100"
+                >
+                  {isEn ? 'Cancel' : 'বাতিল'}
+                </button>
+                {pendingDelete.step === 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => setPendingDelete({ ...pendingDelete, step: 2 })}
+                    className="px-5 py-2.5 rounded-full bg-gold-400 hover:bg-gold-500 text-forest-950 font-display font-bold text-xs"
+                  >
+                    {isEn ? 'Yes, Continue (1/2)' : 'হ্যাঁ, পরবর্তী ধাপে যান (১/২)'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      pendingDelete.action();
+                      setPendingDelete(null);
+                    }}
+                    className="px-5 py-2.5 rounded-full bg-crimson-600 hover:bg-crimson-700 text-white font-display font-bold text-xs inline-flex items-center gap-1.5"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    {isEn ? 'Delete Permanently (2/2)' : 'চূড়ান্তভাবে মুছে ফেলুন (২/২)'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
