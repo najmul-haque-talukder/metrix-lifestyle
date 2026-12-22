@@ -3,12 +3,32 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import pg from 'pg';
 import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
 
 dotenv.config();
 
 const { Pool } = pg;
 const app = express();
 const PORT = process.env.PORT || 5000;
+const JWT_SECRET = process.env.JWT_SECRET || 'dev_only_replace_in_production';
+
+function signToken(user) {
+  return jwt.sign({ sub: user.id, role: user.role, email: user.email }, JWT_SECRET, {
+    expiresIn: '7d',
+  });
+}
+
+function requireAuth(req, res, next) {
+  const header = req.headers.authorization || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+  if (!token) return res.status(401).json({ error: 'Authentication required' });
+  try {
+    req.auth = jwt.verify(token, JWT_SECRET);
+    next();
+  } catch {
+    return res.status(401).json({ error: 'Invalid or expired token' });
+  }
+}
 
 app.use(cors({ origin: process.env.CORS_ORIGIN || '*' }));
 app.use(express.json({ limit: '5mb' }));
@@ -30,18 +50,23 @@ app.get('/api/health', async (_req, res) => {
   }
 });
 
-// ======================== AUTH ========================
+// ======================== AUTH (JWT + bcrypt) ========================
 app.post('/api/auth/register', async (req, res) => {
   try {
     const { name, email, phone, password, city = 'ঢাকা', address = '' } = req.body;
+    if (!name || !email || !phone || !password || String(password).length < 6) {
+      return res.status(400).json({ error: 'All fields required (password min 6 chars)' });
+    }
     const hash = await bcrypt.hash(password, 10);
     const { rows } = await pool.query(
       `INSERT INTO users (name, email, phone, password_hash, city, address, role)
        VALUES ($1, $2, $3, $4, $5, $6, 'customer')
        RETURNING id, name, email, phone, city, address, role, created_at`,
-      [name, email.toLowerCase(), phone, hash, city, address]
+      [name.trim(), email.trim().toLowerCase(), phone.trim(), hash, city, address]
     );
-    res.status(201).json(rows[0]);
+    const user = rows[0];
+    const token = signToken(user);
+    res.status(201).json({ user, token });
   } catch (err) {
     if (err.code === '23505') return res.status(409).json({ error: 'Email already exists' });
     res.status(500).json({ error: err.message });
@@ -60,7 +85,21 @@ app.post('/api/auth/login', async (req, res) => {
     const ok = await bcrypt.compare(password, user.password_hash);
     if (!ok) return res.status(401).json({ error: 'Invalid credentials' });
     const { password_hash, ...safeUser } = user;
-    res.json(safeUser);
+    const token = signToken(safeUser);
+    res.json({ user: safeUser, token });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/auth/me', requireAuth, async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, name, email, phone, city, address, role, created_at FROM users WHERE id = $1 LIMIT 1`,
+      [req.auth.sub]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'User not found' });
+    res.json({ user: rows[0] });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

@@ -433,7 +433,7 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
                 <div>
                   <h4 className="font-display text-2xl font-bold text-white">দ্রুত হোম ডেলিভারি</h4>
                   <p className="text-xs text-canvas-200/80 mt-1.5">
-                    ঢাকায় {formatTaka(settings.dhakaDelivery)} (২৪-৪৮ ঘণ্টা) · ঢাকার বাইরে {formatTaka(settings.outsideDelivery)}। {formatTaka(settings.freeDeliveryMin)}+ অর্ডারে ফ্রি!
+                    ঢাকায় {formatTaka(settings.dhakaDelivery)} (২৪-৪৮ ঘণ্টা) · ঢাকার বাইরে {formatTaka(settings.outsideDelivery)} (২-৪ কার্যদিবস)।
                   </p>
                 </div>
               </div>

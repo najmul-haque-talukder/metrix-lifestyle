@@ -82,8 +82,6 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const deliveryCharge =
     subtotal === 0
       ? 0
-      : subtotal >= settings.freeDeliveryMin
-      ? 0
       : deliveryZone === 'dhaka'
       ? settings.dhakaDelivery
       : settings.outsideDelivery;
@@ -277,23 +275,6 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             </div>
           ) : step === 'cart' ? (
             <>
-              {/* Free delivery progress */}
-              <div className="bg-canvas-100 rounded-xl p-3 border border-canvas-200 text-xs text-forest-800">
-                {subtotal >= settings.freeDeliveryMin ? (
-                  <p className="font-bold text-emerald-700">
-                    🎉 অভিনন্দন! আপনি সম্পূর্ণ ফ্রি ডেলিভারি পাচ্ছেন।
-                  </p>
-                ) : (
-                  <p>
-                    আরো{' '}
-                    <strong className="text-crimson-600">
-                      {formatTaka(settings.freeDeliveryMin - subtotal)}
-                    </strong>{' '}
-                    যোগ করলেই ফ্রি ডেলিভারি!
-                  </p>
-                )}
-              </div>
-
               {items.map((item, idx) => (
                 <div
                   key={`${item.productId}-${item.size}-${item.color}`}

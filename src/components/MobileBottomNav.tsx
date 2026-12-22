@@ -1,5 +1,4 @@
 import React from 'react';
-import { Home, LayoutGrid, Search, ShoppingBag, User } from 'lucide-react';
 import { CategorySlug, ViewMode } from '../types';
 import { Lang } from '../utils/i18n';
 import { toBnNumber } from '../utils/format';
@@ -40,7 +39,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             viewMode === 'storefront' ? 'text-crimson-600' : 'text-forest-700'
           }`}
         >
-          <Home className="h-5 w-5" />
+          <i className={`text-[19px] leading-none ${viewMode === 'storefront' ? 'fi fi-sr-home' : 'fi fi-rr-home'}`} />
           <span>{isEn ? 'Home' : 'হোম'}</span>
         </button>
 
@@ -50,7 +49,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             viewMode === 'shop' ? 'text-crimson-600' : 'text-forest-700'
           }`}
         >
-          <LayoutGrid className="h-5 w-5" />
+          <i className={`text-[19px] leading-none ${viewMode === 'shop' ? 'fi fi-sr-apps' : 'fi fi-rr-apps'}`} />
           <span>{isEn ? 'Shop' : 'শপ'}</span>
         </button>
 
@@ -58,7 +57,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           onClick={onOpenSearch}
           className="flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-forest-700 active:text-crimson-600"
         >
-          <Search className="h-5 w-5" />
+          <i className="fi fi-rr-search text-[19px] leading-none" />
           <span>{isEn ? 'Search' : 'খুঁজুন'}</span>
         </button>
 
@@ -67,7 +66,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           className="relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-forest-700 active:text-crimson-600"
         >
           <div className="relative">
-            <ShoppingBag className="h-5 w-5" />
+            <i className="fi fi-rr-shopping-bag text-[19px] leading-none" />
             {cartCount > 0 && (
               <span className="absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-crimson-500 text-white text-[10px] font-sans font-bold flex items-center justify-center">
                 {isEn ? cartCount : toBnNumber(cartCount)}
@@ -83,7 +82,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             viewMode === 'account' ? 'text-crimson-600' : 'text-forest-700'
           }`}
         >
-          <User className="h-5 w-5" />
+          <i className={`text-[19px] leading-none ${viewMode === 'account' ? 'fi fi-sr-user' : 'fi fi-rr-user'}`} />
           <span>{isLoggedIn ? (isEn ? 'Account' : 'প্রোফাইল') : isEn ? 'Sign In' : 'লগইন'}</span>
         </button>
       </div>

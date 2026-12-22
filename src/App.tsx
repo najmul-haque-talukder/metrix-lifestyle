@@ -5,7 +5,7 @@ import { HeroSection } from './components/HeroSection';
 import { StorefrontSections } from './components/StorefrontSections';
 import { ShopCatalog } from './components/ShopCatalog';
 import { Footer } from './components/Footer';
-import { ProductModal } from './components/ProductModal';
+import { ProductOrderPage } from './components/ProductOrderPage';
 import { CartDrawer } from './components/CartDrawer';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AuthModal } from './components/AuthModal';
@@ -48,6 +48,7 @@ import {
 } from './types';
 import { Lang } from './utils/i18n';
 import { formatTaka } from './utils/format';
+import { clearAuthSession, getActiveSession, hashPassword } from './utils/auth';
 
 function loadStorage<T>(key: string, fallback: T): T {
   try {
@@ -76,7 +77,7 @@ export function App() {
     loadStorage('metrix_orders_v1', SEED_ORDERS)
   );
   const [users, setUsers] = useState<User[]>(() =>
-    loadStorage('metrix_users_v1', SEED_USERS)
+    loadStorage('metrix_users_v2', SEED_USERS)
   );
   const [currentUser, setCurrentUser] = useState<User | null>(() =>
     loadStorage('metrix_current_user_v1', null)
@@ -96,9 +97,20 @@ export function App() {
   const [popupConfig, setPopupConfig] = useState<PromoPopupConfig>(() =>
     loadStorage('metrix_popup_v1', SEED_POPUP)
   );
-  const [settings, setSettings] = useState<StoreSettings>(() =>
-    loadStorage('metrix_settings_v1', SEED_SETTINGS)
-  );
+  const [settings, setSettings] = useState<StoreSettings>(() => {
+    const loaded = loadStorage('metrix_settings_v1', SEED_SETTINGS);
+    const fixEmail = (val?: string) =>
+      !val || val === 'hello@metrixlifestyle.com' || val === 'metrixjerseys@gmail'
+        ? 'metrixjerseys@gmail.com'
+        : val;
+    return {
+      ...SEED_SETTINGS,
+      ...loaded,
+      email: fixEmail(loaded.email),
+      emailSenderAddress: fixEmail(loaded.emailSenderAddress),
+      emailReplyTo: fixEmail(loaded.emailReplyTo),
+    };
+  });
   const [cart, setCart] = useState<CartItem[]>(() => loadStorage('metrix_cart_v1', []));
   const [notifications, setNotifications] = useState<AdminNotification[]>(() =>
     loadStorage('metrix_notifications_v1', [])
@@ -109,6 +121,14 @@ export function App() {
 
   // Modals & Drawers
   const [activeProduct, setActiveProduct] = useState<Product | null>(null);
+  const [previousView, setPreviousView] = useState<ViewMode>('storefront');
+
+  const openProductPage = (p: Product) => {
+    if (viewMode !== 'product') setPreviousView(viewMode);
+    setActiveProduct(p);
+    setViewMode('product');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
   const [cartOpen, setCartOpen] = useState(false);
   const [cartInitialStep, setCartInitialStep] = useState<'cart' | 'checkout'>('cart');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -149,11 +169,30 @@ export function App() {
 
   useEffect(() => localStorage.setItem('metrix_products_v1', JSON.stringify(products)), [products]);
   useEffect(() => localStorage.setItem('metrix_orders_v1', JSON.stringify(orders)), [orders]);
-  useEffect(() => localStorage.setItem('metrix_users_v1', JSON.stringify(users)), [users]);
+  useEffect(() => localStorage.setItem('metrix_users_v2', JSON.stringify(users)), [users]);
   useEffect(
     () => localStorage.setItem('metrix_current_user_v1', JSON.stringify(currentUser)),
     [currentUser]
   );
+
+  // Enforce session expiry on load & auto-upgrade any legacy plain-text passwords to salted SHA-256
+  useEffect(() => {
+    const active = getActiveSession();
+    if (currentUser && !active) {
+      setCurrentUser(null);
+      if (viewMode === 'account') setViewMode('storefront');
+    }
+    const needsMigration = users.some((u) => u.password && !u.password.startsWith('sha256:'));
+    if (needsMigration) {
+      Promise.all(
+        users.map(async (u) =>
+          u.password && !u.password.startsWith('sha256:')
+            ? { ...u, password: await hashPassword(u.password) }
+            : u
+        )
+      ).then((hashedUsers) => setUsers(hashedUsers));
+    }
+  }, []);
   useEffect(() => localStorage.setItem('metrix_drops_v1', JSON.stringify(drops)), [drops]);
   useEffect(() => localStorage.setItem('metrix_guides_v1', JSON.stringify(styleGuides)), [styleGuides]);
   useEffect(
@@ -240,7 +279,7 @@ export function App() {
           // ignore
         }
       }
-      if (e.key === 'metrix_users_v1' && e.newValue) {
+      if (e.key === 'metrix_users_v2' && e.newValue) {
         try {
           setUsers(JSON.parse(e.newValue));
         } catch {
@@ -417,6 +456,7 @@ export function App() {
   };
 
   const handleLogout = () => {
+    clearAuthSession();
     setCurrentUser(null);
     setViewMode('storefront');
     showToast('আপনি সফলভাবে লগআউট করেছেন');
@@ -574,6 +614,7 @@ export function App() {
         currentUser={currentUser}
         lang={lang}
         logoUrl={settings.logoUrl}
+        navItems={settings.navItems}
         onToggleLang={toggleLang}
         onNavigate={handleNavigate}
         onOpenCart={() => setCartOpen(true)}
@@ -608,12 +649,29 @@ export function App() {
                 setSearchQuery('');
                 handleNavigate('shop', cat);
               }}
-              onOpenProduct={(p) => setActiveProduct(p)}
+              onOpenProduct={openProductPage}
               onQuickAdd={handleQuickAdd}
               onOpenSizeGuide={() => setSizeGuideOpen(true)}
               onOpenTrackOrder={() => setTrackOpen(true)}
             />
           </>
+        ) : viewMode === 'product' && activeProduct ? (
+          <ProductOrderPage
+            product={activeProduct}
+            allProducts={products}
+            settings={settings}
+            currentUser={currentUser}
+            lang={lang}
+            onBack={() => {
+              setViewMode(previousView === 'product' ? 'shop' : previousView);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onSelectProduct={openProductPage}
+            onAddToCart={(p, s, c, q, img) => addToCart(p, s, c, q, false, img)}
+            onPlaceDirectOrder={handlePlaceOrder}
+            onOpenSizeGuide={() => setSizeGuideOpen(true)}
+            onOpenTrackOrder={() => setTrackOpen(true)}
+          />
         ) : viewMode === 'account' && currentUser ? (
           <AccountDashboard
             user={currentUser}
@@ -631,7 +689,7 @@ export function App() {
             lang={lang}
             onChangeCategory={setSelectedCategory}
             onBackHome={() => handleNavigate('storefront')}
-            onOpenProduct={(p) => setActiveProduct(p)}
+            onOpenProduct={openProductPage}
             onQuickAdd={handleQuickAdd}
           />
         )}
@@ -647,14 +705,6 @@ export function App() {
       />
 
       {/* Interactive Modals & Drawers */}
-      <ProductModal
-        product={activeProduct}
-        onClose={() => setActiveProduct(null)}
-        onAddToCart={(p, s, c, q, img) => addToCart(p, s, c, q, false, img)}
-        onDirectOrder={(p, s, c, q, img) => addToCart(p, s, c, q, true, img)}
-        onOpenSizeGuide={() => setSizeGuideOpen(true)}
-      />
-
       <CartDrawer
         open={cartOpen}
         items={cart}
@@ -692,7 +742,7 @@ export function App() {
         open={searchOpen}
         products={products}
         onClose={() => setSearchOpen(false)}
-        onSelectProduct={(p) => setActiveProduct(p)}
+        onSelectProduct={openProductPage}
         onSearchAll={handleHeroSearch}
       />
 

@@ -66,6 +66,14 @@
   h1, h2, h3, h4 {
     line-height: 1.3;
   }
+
+  /* Crisp vertical alignment for Flaticon UIcons */
+  i.fi {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+  }
 }
 
 /* Subtle architectural grid background inspired by editorial bento sections */

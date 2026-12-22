@@ -105,6 +105,15 @@ export interface CouponCode {
   active: boolean;
 }
 
+export interface NavItemConfig {
+  id: string;
+  label: string;
+  labelEn: string;
+  type: 'home' | 'shop' | 'mega' | 'section' | 'url';
+  target: string;
+  visible: boolean;
+}
+
 export interface EmailTemplate {
   subject: string;
   body: string;
@@ -129,6 +138,8 @@ export interface StoreSettings {
   logoUrl?: string;
   logoWhiteUrl?: string;
   faviconUrl?: string;
+  navItems?: NavItemConfig[];
+  availableTags?: string[];
   emailSenderName?: string;
   emailSenderAddress?: string;
   emailReplyTo?: string;
@@ -196,7 +207,7 @@ export interface AdminNotification {
   targetId?: string;
 }
 
-export type ViewMode = 'storefront' | 'shop' | 'account' | 'admin';
+export type ViewMode = 'storefront' | 'shop' | 'product' | 'account' | 'admin';
 
 export interface CategoryMeta {
   slug: CategorySlug;

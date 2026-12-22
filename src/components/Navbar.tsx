@@ -22,7 +22,7 @@ import {
   User,
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
-import { CategorySlug, User as UserType, ViewMode } from '../types';
+import { CategorySlug, NavItemConfig, User as UserType, ViewMode } from '../types';
 import { getDateString, toBnNumber } from '../utils/format';
 import { Lang, TRANSLATIONS } from '../utils/i18n';
 
@@ -299,6 +299,7 @@ interface NavbarProps {
   currentUser: UserType | null;
   lang: Lang;
   logoUrl?: string;
+  navItems?: NavItemConfig[];
   onToggleLang: () => void;
   onNavigate: (view: ViewMode, category?: CategorySlug | 'all') => void;
   onOpenCart: () => void;
@@ -315,6 +316,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   currentUser,
   lang,
   logoUrl,
+  navItems,
   onToggleLang,
   onNavigate,
   onOpenCart,
@@ -441,88 +443,82 @@ export const Navbar: React.FC<NavbarProps> = ({
             <BrandLogo variant="dark" customSrc={logoUrl} />
           </button>
 
-          {/* Desktop Center Nav */}
+          {/* Desktop Center Nav (Admin-controlled dynamic links!) */}
           <nav className="hidden lg:flex items-center gap-1">
-            <button
-              onClick={() => {
-                setActiveMenu(null);
-                onNavigate('storefront');
-              }}
-              className={`relative px-3.5 py-2 text-[15px] font-medium transition-colors ${
-                viewMode === 'storefront' && !activeMenu
-                  ? 'text-forest-900'
-                  : 'text-forest-700 hover:text-forest-950'
-              }`}
-            >
-              {t.navHome}
-            </button>
-
-            <button
-              onClick={() => {
-                setActiveMenu(null);
-                onNavigate('shop', 'all');
-              }}
-              className={`relative px-3.5 py-2 text-[15px] font-medium transition-colors ${
-                viewMode === 'shop' && !activeMenu
-                  ? 'text-gold-600'
-                  : 'text-forest-700 hover:text-forest-950'
-              }`}
-            >
-              {t.navCollection}
-            </button>
-
-            {MEGA_MENUS.map((menu) => {
-              const isOpen = activeMenu === menu.key;
-              const menuLabel =
-                menu.key === 'mens'
-                  ? t.navMens
-                  : menu.key === 'womens'
-                  ? t.navWomens
-                  : t.navToolbox;
+            {(navItems && navItems.length > 0
+              ? navItems.filter((n) => n.visible)
+              : [
+                  { id: 'nav-home', label: t.navHome, labelEn: 'Home', type: 'home' as const, target: 'storefront', visible: true },
+                  { id: 'nav-shop', label: t.navCollection, labelEn: 'Collection', type: 'shop' as const, target: 'all', visible: true },
+                  { id: 'nav-mens', label: t.navMens, labelEn: 'Men', type: 'mega' as const, target: 'mens', visible: true },
+                  { id: 'nav-womens', label: t.navWomens, labelEn: 'Women', type: 'mega' as const, target: 'womens', visible: true },
+                  { id: 'nav-toolbox', label: t.navToolbox, labelEn: 'Toolbox', type: 'mega' as const, target: 'toolbox', visible: true },
+                  { id: 'nav-lookbook', label: t.navLookbook, labelEn: 'Lookbook', type: 'section' as const, target: 'lookbook', visible: true },
+                  { id: 'nav-drops', label: t.navDrops, labelEn: 'Offers & Drops', type: 'section' as const, target: 'drops', visible: true },
+                ]
+            ).map((item) => {
+              const displayLabel = lang === 'en' ? item.labelEn || item.label : item.label;
+              if (item.type === 'mega') {
+                const isOpen = activeMenu === item.target;
+                return (
+                  <button
+                    key={item.id}
+                    onMouseEnter={() => setActiveMenu(item.target)}
+                    onClick={() => setActiveMenu(isOpen ? null : item.target)}
+                    className={`relative px-3.5 py-2 text-[15px] font-medium inline-flex items-center gap-1 transition-colors ${
+                      isOpen ? 'text-gold-600' : 'text-forest-700 hover:text-forest-950'
+                    }`}
+                  >
+                    <span>{displayLabel}</span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                        isOpen ? 'rotate-180 text-gold-500' : 'opacity-60'
+                      }`}
+                    />
+                    {isOpen && (
+                      <span className="absolute left-3 right-3 -bottom-[25px] h-[2.5px] bg-gold-500 rounded-full flex items-center justify-center">
+                        <span className="h-2 w-2 rotate-45 bg-gold-500 border-2 border-white" />
+                      </span>
+                    )}
+                  </button>
+                );
+              }
+              if (item.type === 'url') {
+                return (
+                  <a
+                    key={item.id}
+                    href={item.target}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3.5 py-2 text-[15px] font-medium text-forest-700 hover:text-forest-950 transition-colors"
+                  >
+                    {displayLabel}
+                  </a>
+                );
+              }
               return (
                 <button
-                  key={menu.key}
-                  onMouseEnter={() => setActiveMenu(menu.key)}
-                  onClick={() => setActiveMenu(isOpen ? null : menu.key)}
-                  className={`relative px-3.5 py-2 text-[15px] font-medium inline-flex items-center gap-1 transition-colors ${
-                    isOpen ? 'text-gold-600' : 'text-forest-700 hover:text-forest-950'
+                  key={item.id}
+                  onClick={() => {
+                    setActiveMenu(null);
+                    if (item.type === 'home') onNavigate('storefront');
+                    else if (item.type === 'shop')
+                      onNavigate('shop', (item.target || 'all') as CategorySlug | 'all');
+                    else if (item.type === 'section') onScrollToSection(item.target);
+                  }}
+                  className={`relative px-3.5 py-2 text-[15px] font-medium transition-colors ${
+                    (item.type === 'home' && viewMode === 'storefront' && !activeMenu) ||
+                    (item.type === 'shop' && viewMode === 'shop' && !activeMenu)
+                      ? item.type === 'shop'
+                        ? 'text-gold-600'
+                        : 'text-forest-900'
+                      : 'text-forest-700 hover:text-forest-950'
                   }`}
                 >
-                  <span>{menuLabel}</span>
-                  <ChevronDown
-                    className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                      isOpen ? 'rotate-180 text-gold-500' : 'opacity-60'
-                    }`}
-                  />
-                  {/* Active Gold Underline + Tiny Diamond/Dot (From Reference Screenshot 2!) */}
-                  {isOpen && (
-                    <span className="absolute left-3 right-3 -bottom-[25px] h-[2.5px] bg-gold-500 rounded-full flex items-center justify-center">
-                      <span className="h-2 w-2 rotate-45 bg-gold-500 border-2 border-white" />
-                    </span>
-                  )}
+                  {displayLabel}
                 </button>
               );
             })}
-
-            <button
-              onClick={() => {
-                setActiveMenu(null);
-                onScrollToSection('lookbook');
-              }}
-              className="px-3.5 py-2 text-[15px] font-medium text-forest-700 hover:text-forest-950 transition-colors"
-            >
-              {t.navLookbook}
-            </button>
-
-            <button
-              onClick={() => {
-                setActiveMenu(null);
-                onScrollToSection('drops');
-              }}
-              className="px-3.5 py-2 text-[15px] font-medium text-forest-700 hover:text-forest-950 transition-colors"
-            >
-              {t.navDrops}
-            </button>
           </nav>
 
           {/* Right Actions: Search + Signature Gold Pill Button */}

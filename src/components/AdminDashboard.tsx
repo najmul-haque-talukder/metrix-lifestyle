@@ -15,6 +15,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Eye,
+  EyeOff,
   Lock,
   Search,
   Users,
@@ -40,6 +41,7 @@ import {
 import { BrandLogo } from './BrandLogo';
 import { IMAGE_PRESETS } from '../data/seed';
 import { convertImageFileToWebP } from '../utils/webp';
+import { verifyPassword, createLocalSession } from '../utils/auth';
 import {
   AdminNotification,
   CategorySlug,
@@ -47,6 +49,7 @@ import {
   DropEvent,
   HeroSlide,
   LookbookStory,
+  NavItemConfig,
   Order,
   OrderStatus,
   Product,
@@ -116,6 +119,7 @@ type AdminTab =
   | 'slider'
   | 'popup'
   | 'content'
+  | 'navtags'
   | 'drops'
   | 'settings';
 
@@ -163,9 +167,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const isEn = lang === 'en';
 
   const [authed, setAuthed] = useState(currentUser?.role === 'admin');
-  const [email, setEmail] = useState('admin@metrix.com');
-  const [password, setPassword] = useState('metrix2026');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showAdminPassword, setShowAdminPassword] = useState(false);
   const [loginError, setLoginError] = useState('');
+  const [loginAttempts, setLoginAttempts] = useState(0);
+  const [lockoutUntil, setLockoutUntil] = useState(0);
 
   const [tab, setTab] = useState<AdminTab>('overview');
   const [productSearch, setProductSearch] = useState('');
@@ -270,6 +277,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Settings draft
   const [settingsDraft, setSettingsDraft] = useState<StoreSettings>(settings);
+  const [overlayDraft, setOverlayDraft] = useState<number>(settings.heroOverlayOpacity ?? 25);
+  const [overlaySaved, setOverlaySaved] = useState(false);
+
   const [savedNotice, setSavedNotice] = useState(false);
   const [webpStatus, setWebpStatus] = useState<string | null>(null);
 
@@ -374,6 +384,60 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setStoryTitle('');
     setStorySubtitle('');
     setStoryCustomUrl('');
+  };
+
+  // Navigation & Tags Manager State
+  const [newNavLabel, setNewNavLabel] = useState('');
+  const [newNavLabelEn, setNewNavLabelEn] = useState('');
+  const [newNavType, setNewNavType] = useState<'shop' | 'section' | 'url'>('shop');
+  const [newNavTarget, setNewNavTarget] = useState('polo');
+  const [newTagInput, setNewTagInput] = useState('');
+
+  const currentNavItems: NavItemConfig[] = settings.navItems || [
+    { id: 'nav-home', label: 'হোম', labelEn: 'Home', type: 'home', target: 'storefront', visible: true },
+    { id: 'nav-shop', label: 'কালেকশন', labelEn: 'Collection', type: 'shop', target: 'all', visible: true },
+    { id: 'nav-mens', label: 'পুরুষদের', labelEn: 'Men', type: 'mega', target: 'mens', visible: true },
+    { id: 'nav-womens', label: 'নারীদের', labelEn: 'Women', type: 'mega', target: 'womens', visible: true },
+    { id: 'nav-toolbox', label: 'টুলবক্স', labelEn: 'Toolbox', type: 'mega', target: 'toolbox', visible: true },
+    { id: 'nav-lookbook', label: 'লুকবুক', labelEn: 'Lookbook', type: 'section', target: 'lookbook', visible: true },
+    { id: 'nav-drops', label: 'অফার ও ড্রপ', labelEn: 'Offers & Drops', type: 'section', target: 'drops', visible: true },
+  ];
+
+  const currentTags: string[] = settings.availableTags || [
+    'বেস্টসেলার', 'নতুন ড্রপ', 'ট্রেন্ডিং', 'উইন্টার এডিট', 'সিগনেচার', 'লিমিটেড', 'জনপ্রিয়',
+  ];
+
+  const handleAddNavItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newNavLabel.trim()) return;
+    const item: NavItemConfig = {
+      id: `nav-${Date.now().toString().slice(-4)}`,
+      label: newNavLabel.trim(),
+      labelEn: newNavLabelEn.trim() || newNavLabel.trim(),
+      type: newNavType,
+      target: newNavTarget.trim() || 'all',
+      visible: true,
+    };
+    onUpdateSettings({ ...settings, navItems: [...currentNavItems, item] });
+    setNewNavLabel('');
+    setNewNavLabelEn('');
+  };
+
+  const handleMoveNav = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir;
+    if (target < 0 || target >= currentNavItems.length) return;
+    const copy = [...currentNavItems];
+    const [moved] = copy.splice(idx, 1);
+    copy.splice(target, 0, moved);
+    onUpdateSettings({ ...settings, navItems: copy });
+  };
+
+  const handleAddTag = (e: React.FormEvent) => {
+    e.preventDefault();
+    const tag = newTagInput.trim();
+    if (!tag || currentTags.includes(tag)) return;
+    onUpdateSettings({ ...settings, availableTags: [...currentTags, tag] });
+    setNewTagInput('');
   };
 
   // Popup draft
@@ -721,19 +785,48 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </p>
           </div>
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
+              if (Date.now() < lockoutUntil) {
+                const secs = Math.ceil((lockoutUntil - Date.now()) / 1000);
+                setLoginError(
+                  isEn
+                    ? `Too many attempts. Try again in ${secs}s.`
+                    : `অনেকবার ভুল চেষ্টা। ${secs} সেকেন্ড পর আবার চেষ্টা করুন।`
+                );
+                return;
+              }
               const matchedAdmin = users.find(
                 (u) =>
                   u.role === 'admin' &&
-                  u.email.toLowerCase() === email.trim().toLowerCase() &&
-                  u.password === password
+                  u.email.toLowerCase() === email.trim().toLowerCase()
               );
-              if (!matchedAdmin) {
-                setLoginError(isEn ? 'Invalid admin email or password.' : 'সঠিক অ্যাডমিন ইমেইল অথবা পাসওয়ার্ড দিন।');
+              const ok = matchedAdmin
+                ? await verifyPassword(password, matchedAdmin.password)
+                : false;
+              if (!matchedAdmin || !ok) {
+                const nextAttempts = loginAttempts + 1;
+                setLoginAttempts(nextAttempts);
+                if (nextAttempts >= 5) {
+                  setLockoutUntil(Date.now() + 30000);
+                  setLoginAttempts(0);
+                  setLoginError(
+                    isEn
+                      ? 'Locked for 30 seconds due to 5 failed attempts.'
+                      : '৫ বার ভুল পাসওয়ার্ডের কারণে ৩০ সেকেন্ডের জন্য লক করা হয়েছে।'
+                  );
+                } else {
+                  setLoginError(
+                    isEn
+                      ? 'Invalid admin email or password.'
+                      : 'সঠিক অ্যাডমিন ইমেইল অথবা পাসওয়ার্ড দিন।'
+                  );
+                }
                 return;
               }
+              setLoginAttempts(0);
               setLoginError('');
+              createLocalSession(matchedAdmin);
               setAuthed(true);
             }}
             className="p-7 space-y-4"
@@ -749,8 +842,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </label>
               <input
                 type="email"
+                required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                placeholder="metrixjerseys@gmail.com"
                 className="w-full h-11 px-4 rounded-xl border border-canvas-300 text-sm focus:outline-none focus:border-forest-900"
               />
             </div>
@@ -758,17 +853,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <label className="block text-xs font-bold text-forest-900 mb-1">
                 {isEn ? 'Password' : 'পাসওয়ার্ড'}
               </label>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full h-11 px-4 rounded-xl border border-canvas-300 text-sm focus:outline-none focus:border-forest-900"
-              />
+              <div className="relative">
+                <input
+                  type={showAdminPassword ? 'text' : 'password'}
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full h-11 pl-4 pr-11 rounded-xl border border-canvas-300 text-sm focus:outline-none focus:border-forest-900"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowAdminPassword((prev) => !prev)}
+                  aria-label={showAdminPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-forest-600/70 hover:text-forest-900 p-1"
+                >
+                  {showAdminPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
             <div className="bg-canvas-100 rounded-xl p-3 text-xs text-forest-700 flex items-center gap-2">
               <Lock className="h-4 w-4 text-gold-600 shrink-0" />
               <span>
-                {isEn ? 'Demo credentials are pre-filled. Click to enter.' : 'ডেমো অ্যাক্সেস প্রি-ফিল করা আছে—সরাসরি লগইন করুন।'}
+                {isEn
+                  ? 'Protected admin access (5 failed attempts lock for 30s).'
+                  : 'সুরক্ষিত অ্যাডমিন লগইন (৫ বার ভুল পাসওয়ার্ডে ৩০ সেকেন্ড লক)।'}
               </span>
             </div>
             <button
@@ -856,6 +965,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'slider', label: isEn ? 'Hero Slider' : 'হিরো স্লাইডার', icon: ImageIcon, badge: heroSlides.length },
     { id: 'popup', label: isEn ? 'Popup Control' : 'পপ-আপ কন্ট্রোল', icon: MessageSquare },
     { id: 'content', label: isEn ? 'Guides & Lookbook' : 'গাইড ও লুকবুক', icon: BookOpen },
+    { id: 'navtags', label: isEn ? 'Nav & Tags' : 'নেভিগেশন ও ট্যাগ', icon: Tag },
     { id: 'drops', label: isEn ? 'Drops & Events' : 'ড্রপ ও ইভেন্ট', icon: Calendar, badge: drops.length },
     { id: 'settings', label: isEn ? 'Store Settings' : 'স্টোর সেটিংস', icon: Settings },
   ];
@@ -2012,35 +2122,57 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </p>
             </div>
 
-            {/* Live Overlay Darkness Control */}
-            <div className="bg-white rounded-2xl border border-canvas-200 shadow-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            {/* Live Overlay Darkness Control with Explicit Save Button */}
+            <div className="bg-white rounded-2xl border border-canvas-200 shadow-card p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <h3 className="font-display font-bold text-base text-forest-900">
-                  {isEn ? 'Hero Image Overlay Darkness' : 'হিরো ইমেজ ওভারলে গাঢ়ত্ব'}
+                  {isEn ? 'Hero / Header Overlay Opacity' : 'হিরো / হেডার ওভারলে অপাসিটি'}
                 </h3>
                 <p className="text-xs text-forest-600">
                   {isEn
-                    ? 'Lower value = brighter image, higher value = darker background for text'
-                    : 'কম মান = ছবি বেশি উজ্জ্বল দেখাবে, বেশি মান = লেখা বেশি স্পষ্ট হবে'}
+                    ? 'Lower value = brighter image, higher value = darker overlay behind text'
+                    : 'কম মান = ছবি বেশি উজ্জ্বল দেখাবে, বেশি মান = লেখার পেছনে ওভারলে গাঢ় হবে'}
                 </p>
               </div>
-              <div className="flex items-center gap-3 w-full sm:w-72">
+              <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
                 <input
                   type="range"
                   min={0}
                   max={85}
-                  value={settings.heroOverlayOpacity ?? 35}
-                  onChange={(e) =>
+                  value={overlayDraft}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    setOverlayDraft(val);
                     onUpdateSettings({
                       ...settings,
-                      heroOverlayOpacity: Number(e.target.value),
-                    })
-                  }
-                  className="flex-1 accent-forest-900 cursor-pointer"
+                      heroOverlayOpacity: val,
+                    });
+                  }}
+                  className="w-40 sm:w-52 accent-forest-900 cursor-pointer"
                 />
                 <span className="min-w-[46px] text-center px-2.5 py-1 rounded-full bg-forest-900 text-gold-300 text-xs font-bold">
-                  {settings.heroOverlayOpacity ?? 35}%
+                  {overlayDraft}%
                 </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdateSettings({
+                      ...settings,
+                      heroOverlayOpacity: overlayDraft,
+                    });
+                    setOverlaySaved(true);
+                    setTimeout(() => setOverlaySaved(false), 2200);
+                  }}
+                  className="px-4 py-1.5 rounded-full bg-crimson-500 hover:bg-crimson-600 text-white font-display font-bold text-xs transition-colors"
+                >
+                  {overlaySaved
+                    ? isEn
+                      ? '✓ Saved!'
+                      : '✓ সংরক্ষিত!'
+                    : isEn
+                    ? 'Save'
+                    : 'সেভ করুন'}
+                </button>
               </div>
             </div>
 
@@ -2626,6 +2758,215 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         )}
 
+        {/* ===================== NAVIGATION & TAGS CONTROL ===================== */}
+        {tab === 'navtags' && (
+          <div className="space-y-8 animate-hero-up">
+            {/* Navigation Manager */}
+            <div className="space-y-4">
+              <div>
+                <h1 className="font-display text-3xl font-bold text-forest-900">
+                  {isEn ? 'Navigation Menu Control' : 'নেভিগেশন মেনু কন্ট্রোল'}
+                </h1>
+                <p className="text-sm text-forest-600">
+                  {isEn
+                    ? 'Rename, reorder, hide, add or remove header menu links live'
+                    : 'হেডার মেনুর নাম পরিবর্তন, উপরে-নিচে সাজানো, চালু/বন্ধ ও নতুন লিংক যোগ করুন'}
+                </p>
+              </div>
+
+              <form
+                onSubmit={handleAddNavItem}
+                className="bg-white rounded-2xl border border-canvas-200 shadow-card p-5 grid grid-cols-1 sm:grid-cols-5 gap-3"
+              >
+                <input
+                  required
+                  value={newNavLabel}
+                  onChange={(e) => setNewNavLabel(e.target.value)}
+                  placeholder={isEn ? 'Label (BN) *' : 'নাম (বাংলা) *'}
+                  className="h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                />
+                <input
+                  value={newNavLabelEn}
+                  onChange={(e) => setNewNavLabelEn(e.target.value)}
+                  placeholder={isEn ? 'Label (EN)' : 'নাম (English)'}
+                  className="h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                />
+                <select
+                  value={newNavType}
+                  onChange={(e) => setNewNavType(e.target.value as any)}
+                  className="h-10 px-2 rounded-xl border border-canvas-300 text-sm"
+                >
+                  <option value="shop">{isEn ? 'Shop Category' : 'শপ ক্যাটাগরি'}</option>
+                  <option value="section">{isEn ? 'Page Section' : 'পেজ সেকশন'}</option>
+                  <option value="url">{isEn ? 'External Link' : 'বাইরের লিংক'}</option>
+                </select>
+                <input
+                  value={newNavTarget}
+                  onChange={(e) => setNewNavTarget(e.target.value)}
+                  placeholder={
+                    newNavType === 'url'
+                      ? 'https://...'
+                      : newNavType === 'section'
+                      ? 'lookbook / drops / guides'
+                      : 'polo / tshirt / all'
+                  }
+                  className="h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                />
+                <button
+                  type="submit"
+                  className="h-10 rounded-xl bg-forest-900 hover:bg-crimson-500 text-gold-300 hover:text-white font-display font-bold text-sm"
+                >
+                  + {isEn ? 'Add Link' : 'লিংক যোগ'}
+                </button>
+              </form>
+
+              <div className="bg-white rounded-2xl border border-canvas-200 shadow-card divide-y divide-canvas-100">
+                {currentNavItems.map((nav, idx) => (
+                  <div
+                    key={nav.id}
+                    className="p-3.5 flex flex-wrap items-center gap-2.5"
+                  >
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleMoveNav(idx, -1)}
+                        disabled={idx === 0}
+                        className="h-7 w-7 rounded-lg bg-canvas-100 hover:bg-forest-900 hover:text-gold-300 disabled:opacity-30 flex items-center justify-center"
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleMoveNav(idx, 1)}
+                        disabled={idx === currentNavItems.length - 1}
+                        className="h-7 w-7 rounded-lg bg-canvas-100 hover:bg-forest-900 hover:text-gold-300 disabled:opacity-30 flex items-center justify-center"
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <input
+                      value={nav.label}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          navItems: currentNavItems.map((x) =>
+                            x.id === nav.id ? { ...x, label: e.target.value } : x
+                          ),
+                        })
+                      }
+                      className="w-36 h-8 px-2.5 rounded-lg border border-canvas-300 text-xs font-bold"
+                    />
+                    <input
+                      value={nav.labelEn}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          navItems: currentNavItems.map((x) =>
+                            x.id === nav.id ? { ...x, labelEn: e.target.value } : x
+                          ),
+                        })
+                      }
+                      className="w-36 h-8 px-2.5 rounded-lg border border-canvas-300 text-xs"
+                    />
+                    <span className="px-2 py-0.5 rounded-full bg-canvas-100 text-[10px] font-bold text-forest-700 uppercase">
+                      {nav.type}: {nav.target}
+                    </span>
+                    <div className="ml-auto flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateSettings({
+                            ...settings,
+                            navItems: currentNavItems.map((x) =>
+                              x.id === nav.id ? { ...x, visible: !x.visible } : x
+                            ),
+                          })
+                        }
+                        className={`px-3 py-1 rounded-full text-[11px] font-bold ${
+                          nav.visible
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-canvas-200 text-forest-600'
+                        }`}
+                      >
+                        {nav.visible ? (isEn ? 'Shown' : 'চালু') : isEn ? 'Hidden' : 'বন্ধ'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          requestDelete(nav.label, () =>
+                            onUpdateSettings({
+                              ...settings,
+                              navItems: currentNavItems.filter((x) => x.id !== nav.id),
+                            })
+                          )
+                        }
+                        className="h-8 w-8 rounded-lg hover:bg-crimson-500/10 text-crimson-600 flex items-center justify-center"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Product Tags / Badges Manager */}
+            <div className="space-y-4 pt-6 border-t border-canvas-200">
+              <div>
+                <h2 className="font-display text-2xl font-bold text-forest-900">
+                  {isEn ? 'Product Tags & Badges Control' : 'ট্যাগ ও ব্যাজ কন্ট্রোল'}
+                </h2>
+                <p className="text-sm text-forest-600">
+                  {isEn
+                    ? 'Manage reusable tags/badges used across products'
+                    : 'পণ্য ও কার্ডে ব্যবহৃত ব্যাজ/ট্যাগগুলো এখান থেকে তৈরি বা মুছে ফেলুন'}
+                </p>
+              </div>
+
+              <form onSubmit={handleAddTag} className="flex gap-2 max-w-md">
+                <input
+                  required
+                  value={newTagInput}
+                  onChange={(e) => setNewTagInput(e.target.value)}
+                  placeholder={isEn ? 'New tag (e.g. Flash Sale)' : 'নতুন ট্যাগ (যেমন: ঈদ স্পেশাল)'}
+                  className="flex-1 h-10 px-3.5 rounded-xl bg-white border border-canvas-300 text-sm"
+                />
+                <button
+                  type="submit"
+                  className="px-5 h-10 rounded-xl bg-crimson-500 hover:bg-crimson-600 text-white font-display font-bold text-sm"
+                >
+                  + {isEn ? 'Add' : 'যোগ'}
+                </button>
+              </form>
+
+              <div className="flex flex-wrap gap-2.5">
+                {currentTags.map((tag) => (
+                  <div
+                    key={tag}
+                    className="inline-flex items-center gap-2 pl-3.5 pr-1.5 py-1.5 rounded-full bg-white border border-canvas-200 shadow-sm text-xs font-bold text-forest-900"
+                  >
+                    <span>{tag}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        requestDelete(`Tag "${tag}"`, () =>
+                          onUpdateSettings({
+                            ...settings,
+                            availableTags: currentTags.filter((t) => t !== tag),
+                          })
+                        )
+                      }
+                      className="h-6 w-6 rounded-full hover:bg-crimson-500/15 text-crimson-600 flex items-center justify-center"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* ===================== DROPS & EVENTS ===================== */}
         {tab === 'drops' && (
           <div className="space-y-6 animate-hero-up">
@@ -2843,7 +3184,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-canvas-100">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-canvas-100">
                 <div>
                   <label className="block text-xs font-bold text-forest-900 mb-1">
                     {isEn ? 'Inside Dhaka (৳)' : 'ঢাকায় ডেলিভারি (৳)'}
@@ -2866,19 +3207,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     value={settingsDraft.outsideDelivery}
                     onChange={(e) =>
                       setSettingsDraft({ ...settingsDraft, outsideDelivery: Number(e.target.value) })
-                    }
-                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-forest-900 mb-1">
-                    {isEn ? 'Free Delivery Min (৳)' : 'ফ্রি ডেলিভারি ন্যূনতম (৳)'}
-                  </label>
-                  <input
-                    type="number"
-                    value={settingsDraft.freeDeliveryMin}
-                    onChange={(e) =>
-                      setSettingsDraft({ ...settingsDraft, freeDeliveryMin: Number(e.target.value) })
                     }
                     className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
                   />
