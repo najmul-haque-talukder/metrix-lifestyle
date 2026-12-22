@@ -10,7 +10,7 @@ import {
   Phone,
   MapPin,
 } from 'lucide-react';
-import { Order, Product } from '../types';
+import { Order, Product, SizeChartRow } from '../types';
 import {
   formatNumber,
   formatTaka,
@@ -20,18 +20,21 @@ import {
 import { Lang } from '../utils/i18n';
 
 /* ======================== SIZE GUIDE MODAL ======================== */
-export const SizeGuideModal: React.FC<{ open: boolean; onClose: () => void }> = ({
-  open,
-  onClose,
-}) => {
+const DEFAULT_SIZE_ROWS: SizeChartRow[] = [
+  { size: 'S', chest: '৩৮ ইঞ্চি', length: '২৭ ইঞ্চি', shoulder: '১৭ ইঞ্চি' },
+  { size: 'M', chest: '৪০ ইঞ্চি', length: '২৮ ইঞ্চি', shoulder: '১৮ ইঞ্চি' },
+  { size: 'L', chest: '৪২ ইঞ্চি', length: '২৯ ইঞ্চি', shoulder: '১৯ ইঞ্চি' },
+  { size: 'XL', chest: '৪৪ ইঞ্চি', length: '৩০ ইঞ্চি', shoulder: '২০ ইঞ্চি' },
+  { size: 'XXL', chest: '৪৬ ইঞ্চি', length: '৩১ ইঞ্চি', shoulder: '২১ ইঞ্চি' },
+];
+
+export const SizeGuideModal: React.FC<{
+  open: boolean;
+  rows?: SizeChartRow[];
+  onClose: () => void;
+}> = ({ open, rows, onClose }) => {
   if (!open) return null;
-  const rows = [
-    { size: 'S', chest: '৩৮ ইঞ্চি', length: '২৭ ইঞ্চি', shoulder: '১৭ ইঞ্চি' },
-    { size: 'M', chest: '৪০ ইঞ্চি', length: '২৮ ইঞ্চি', shoulder: '১৮ ইঞ্চি' },
-    { size: 'L', chest: '৪২ ইঞ্চি', length: '২৯ ইঞ্চি', shoulder: '১৯ ইঞ্চি' },
-    { size: 'XL', chest: '৪৪ ইঞ্চি', length: '৩০ ইঞ্চি', shoulder: '২০ ইঞ্চি' },
-    { size: 'XXL', chest: '৪৬ ইঞ্চি', length: '৩১ ইঞ্চি', shoulder: '২১ ইঞ্চি' },
-  ];
+  const displayRows = rows && rows.length > 0 ? rows : DEFAULT_SIZE_ROWS;
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-forest-950/70 backdrop-blur-sm animate-fade-in"
@@ -65,7 +68,7 @@ export const SizeGuideModal: React.FC<{ open: boolean; onClose: () => void }> = 
                 </tr>
               </thead>
               <tbody className="divide-y divide-canvas-200">
-                {rows.map((r) => (
+                {displayRows.map((r) => (
                   <tr key={r.size} className="hover:bg-canvas-50">
                     <td className="py-2.5 px-4 font-bold text-crimson-600">{r.size}</td>
                     <td className="py-2.5 px-4">{r.chest}</td>

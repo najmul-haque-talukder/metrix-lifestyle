@@ -13,6 +13,7 @@ ALTER TABLE store_settings
   ADD COLUMN IF NOT EXISTS favicon_url TEXT DEFAULT '/images/favicon.png',
   ADD COLUMN IF NOT EXISTS nav_items JSONB NOT NULL DEFAULT '[]'::jsonb,
   ADD COLUMN IF NOT EXISTS available_tags JSONB NOT NULL DEFAULT '[]'::jsonb,
+  ADD COLUMN IF NOT EXISTS size_chart JSONB NOT NULL DEFAULT '[]'::jsonb,
   ADD COLUMN IF NOT EXISTS email_sender_name VARCHAR(120) DEFAULT 'Metrix Lifestyle',
   ADD COLUMN IF NOT EXISTS email_sender_address VARCHAR(160) DEFAULT 'metrixjerseys@gmail.com',
   ADD COLUMN IF NOT EXISTS email_reply_to VARCHAR(160) DEFAULT 'metrixjerseys@gmail.com',

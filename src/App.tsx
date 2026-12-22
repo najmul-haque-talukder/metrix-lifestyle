@@ -730,7 +730,11 @@ export function App() {
         onRegister={handleRegister}
       />
 
-      <SizeGuideModal open={sizeGuideOpen} onClose={() => setSizeGuideOpen(false)} />
+      <SizeGuideModal
+        open={sizeGuideOpen}
+        rows={settings.sizeChart}
+        onClose={() => setSizeGuideOpen(false)}
+      />
       <TrackOrderModal
         open={trackOpen}
         orders={orders}

@@ -114,6 +114,13 @@ export interface NavItemConfig {
   visible: boolean;
 }
 
+export interface SizeChartRow {
+  size: string;
+  chest: string;
+  length: string;
+  shoulder: string;
+}
+
 export interface EmailTemplate {
   subject: string;
   body: string;
@@ -140,6 +147,7 @@ export interface StoreSettings {
   faviconUrl?: string;
   navItems?: NavItemConfig[];
   availableTags?: string[];
+  sizeChart?: SizeChartRow[];
   emailSenderName?: string;
   emailSenderAddress?: string;
   emailReplyTo?: string;

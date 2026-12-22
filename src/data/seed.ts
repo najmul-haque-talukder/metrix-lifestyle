@@ -858,6 +858,13 @@ export const SEED_SETTINGS: StoreSettings = {
     { id: 'nav-drops', label: 'অফার ও ড্রপ', labelEn: 'Offers & Drops', type: 'section', target: 'drops', visible: true },
   ],
   availableTags: ['বেস্টসেলার', 'নতুন ড্রপ', 'ট্রেন্ডিং', 'উইন্টার এডিট', 'সিগনেচার', 'লিমিটেড', 'জনপ্রিয়', 'এডিটরস পিক', 'উৎসব এডিট'],
+  sizeChart: [
+    { size: 'S', chest: '৩৮ ইঞ্চি', length: '২৭ ইঞ্চি', shoulder: '১৭ ইঞ্চি' },
+    { size: 'M', chest: '৪০ ইঞ্চি', length: '২৮ ইঞ্চি', shoulder: '১৮ ইঞ্চি' },
+    { size: 'L', chest: '৪২ ইঞ্চি', length: '২৯ ইঞ্চি', shoulder: '১৯ ইঞ্চি' },
+    { size: 'XL', chest: '৪৪ ইঞ্চি', length: '৩০ ইঞ্চি', shoulder: '২০ ইঞ্চি' },
+    { size: 'XXL', chest: '৪৬ ইঞ্চি', length: '৩১ ইঞ্চি', shoulder: '২১ ইঞ্চি' },
+  ],
   emailSenderName: 'Metrix Lifestyle',
   emailSenderAddress: 'metrixjerseys@gmail.com',
   emailReplyTo: 'metrixjerseys@gmail.com',

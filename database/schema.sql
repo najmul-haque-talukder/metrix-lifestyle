@@ -196,6 +196,7 @@ CREATE TABLE IF NOT EXISTS store_settings (
   favicon_url TEXT DEFAULT '/images/favicon.png',
   nav_items JSONB NOT NULL DEFAULT '[]'::jsonb,
   available_tags JSONB NOT NULL DEFAULT '[]'::jsonb,
+  size_chart JSONB NOT NULL DEFAULT '[]'::jsonb,
   email_sender_name VARCHAR(120) DEFAULT 'Metrix Lifestyle',
   email_sender_address VARCHAR(160) DEFAULT 'metrixjerseys@gmail.com',
   email_reply_to VARCHAR(160) DEFAULT 'metrixjerseys@gmail.com',

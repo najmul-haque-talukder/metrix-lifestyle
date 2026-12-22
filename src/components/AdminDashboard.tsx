@@ -56,6 +56,7 @@ import {
   ProductColor,
   ProductSize,
   PromoPopupConfig,
+  SizeChartRow,
   StoreSettings,
   StyleGuide,
   User,
@@ -3210,6 +3211,121 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     }
                     className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
                   />
+                </div>
+              </div>
+
+              {/* Editable Size Chart Control */}
+              <div className="pt-4 border-t border-canvas-200 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-display font-bold text-base text-forest-900">
+                    {isEn ? 'Size Chart Control' : 'সাইজ চার্ট কন্ট্রোল'}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const current: SizeChartRow[] = settingsDraft.sizeChart || [
+                        { size: 'S', chest: '৩৮ ইঞ্চি', length: '২৭ ইঞ্চি', shoulder: '১৭ ইঞ্চি' },
+                        { size: 'M', chest: '৪০ ইঞ্চি', length: '২৮ ইঞ্চি', shoulder: '১৮ ইঞ্চি' },
+                        { size: 'L', chest: '৪২ ইঞ্চি', length: '২৯ ইঞ্চি', shoulder: '১৯ ইঞ্চি' },
+                        { size: 'XL', chest: '৪৪ ইঞ্চি', length: '৩০ ইঞ্চি', shoulder: '২০ ইঞ্চি' },
+                        { size: 'XXL', chest: '৪৬ ইঞ্চি', length: '৩১ ইঞ্চি', shoulder: '২১ ইঞ্চি' },
+                      ];
+                      setSettingsDraft({
+                        ...settingsDraft,
+                        sizeChart: [
+                          ...current,
+                          { size: '3XL', chest: '৪৮ ইঞ্চি', length: '৩২ ইঞ্চি', shoulder: '২২ ইঞ্চি' },
+                        ],
+                      });
+                    }}
+                    className="px-3 py-1 rounded-full bg-forest-900 hover:bg-crimson-500 text-gold-300 hover:text-white text-xs font-bold transition-colors"
+                  >
+                    + {isEn ? 'Add Size' : 'সাইজ যোগ'}
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  {(
+                    settingsDraft.sizeChart || [
+                      { size: 'S', chest: '৩৮ ইঞ্চি', length: '২৭ ইঞ্চি', shoulder: '১৭ ইঞ্চি' },
+                      { size: 'M', chest: '৪০ ইঞ্চি', length: '২৮ ইঞ্চি', shoulder: '১৮ ইঞ্চি' },
+                      { size: 'L', chest: '৪২ ইঞ্চি', length: '২৯ ইঞ্চি', shoulder: '১৯ ইঞ্চি' },
+                      { size: 'XL', chest: '৪৪ ইঞ্চি', length: '৩০ ইঞ্চি', shoulder: '২০ ইঞ্চি' },
+                      { size: 'XXL', chest: '৪৬ ইঞ্চি', length: '৩১ ইঞ্চি', shoulder: '২১ ইঞ্চি' },
+                    ]
+                  ).map((row, idx, arr) => (
+                    <div
+                      key={`${row.size}-${idx}`}
+                      className="grid grid-cols-9 gap-2 items-center bg-canvas-50 p-2 rounded-xl border border-canvas-200"
+                    >
+                      <input
+                        value={row.size}
+                        onChange={(e) =>
+                          setSettingsDraft({
+                            ...settingsDraft,
+                            sizeChart: arr.map((r, i) =>
+                              i === idx ? { ...r, size: e.target.value } : r
+                            ),
+                          })
+                        }
+                        placeholder="Size"
+                        className="col-span-2 h-8 px-2 rounded-lg border border-canvas-300 text-xs font-bold text-crimson-600 bg-white"
+                      />
+                      <input
+                        value={row.chest}
+                        onChange={(e) =>
+                          setSettingsDraft({
+                            ...settingsDraft,
+                            sizeChart: arr.map((r, i) =>
+                              i === idx ? { ...r, chest: e.target.value } : r
+                            ),
+                          })
+                        }
+                        placeholder="Chest"
+                        className="col-span-2 h-8 px-2 rounded-lg border border-canvas-300 text-xs bg-white"
+                      />
+                      <input
+                        value={row.length}
+                        onChange={(e) =>
+                          setSettingsDraft({
+                            ...settingsDraft,
+                            sizeChart: arr.map((r, i) =>
+                              i === idx ? { ...r, length: e.target.value } : r
+                            ),
+                          })
+                        }
+                        placeholder="Length"
+                        className="col-span-2 h-8 px-2 rounded-lg border border-canvas-300 text-xs bg-white"
+                      />
+                      <input
+                        value={row.shoulder}
+                        onChange={(e) =>
+                          setSettingsDraft({
+                            ...settingsDraft,
+                            sizeChart: arr.map((r, i) =>
+                              i === idx ? { ...r, shoulder: e.target.value } : r
+                            ),
+                          })
+                        }
+                        placeholder="Shoulder"
+                        className="col-span-2 h-8 px-2 rounded-lg border border-canvas-300 text-xs bg-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          requestDelete(`Size "${row.size}"`, () =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              sizeChart: arr.filter((_, i) => i !== idx),
+                            })
+                          )
+                        }
+                        className="col-span-1 h-8 rounded-lg hover:bg-crimson-500/10 text-crimson-600 flex items-center justify-center"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
                 </div>
               </div>
 
