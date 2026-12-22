@@ -34,7 +34,6 @@ export const Footer: React.FC<FooterProps> = ({
           className="w-full h-24 sm:h-36 block"
           preserveAspectRatio="none"
         >
-          <circle cx="1060" cy="68" r="34" fill="#c0392b" opacity="0.92" />
           <path
             d="M0,120 Q180,40 360,95 T760,65 T1140,88 T1440,52 L1440,160 L0,160 Z"
             fill="#1f493f"

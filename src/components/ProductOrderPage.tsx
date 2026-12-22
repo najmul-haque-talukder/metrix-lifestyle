@@ -299,25 +299,8 @@ export const ProductOrderPage: React.FC<ProductOrderPageProps> = ({
 
         {/* ================= RIGHT: Details + Marketing Signals + 1-Page Order Form ================= */}
         <div className="lg:col-span-6 space-y-5">
-          {/* Product Header & Social Proof */}
+          {/* Product Header */}
           <div className="bg-white rounded-[26px] border border-canvas-200 shadow-card p-5 sm:p-7 space-y-4">
-            <div className="flex flex-wrap items-center gap-2.5 text-xs">
-              <span className="px-2.5 py-1 rounded-full bg-canvas-100 text-forest-800 font-bold">
-                {getCategoryLabel(product.category, lang)}
-              </span>
-              <span className="inline-flex items-center gap-1 text-gold-600 font-bold">
-                <Star className="h-3.5 w-3.5 fill-gold-400 text-gold-400" />
-                {isEn ? product.rating : toBnNumber(product.rating)}
-              </span>
-              <span className="text-forest-600">
-                · {isEn ? `${product.soldCount}+ sold` : `${toBnNumber(product.soldCount)}+ জন কিনেছেন`}
-              </span>
-              <span className="ml-auto inline-flex items-center gap-1 text-crimson-600 font-bold">
-                <Users className="h-3.5 w-3.5" />
-                {isEn ? `${viewerCount} viewing` : `${toBnNumber(viewerCount)} জন দেখছেন`}
-              </span>
-            </div>
-
             <div>
               <h1 className="font-display text-2xl sm:text-4xl font-bold text-forest-900 leading-snug">
                 {product.name}
