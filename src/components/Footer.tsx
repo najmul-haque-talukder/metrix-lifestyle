@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, Facebook, Instagram, Mail, MapPin, Phone, Youtube, X } from 'lucide-react';
+import { ArrowRight, Download, Facebook, Instagram, Mail, MapPin, Phone, Youtube, X } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { CategorySlug, StoreSettings, ViewMode } from '../types';
 import { Lang, TRANSLATIONS } from '../utils/i18n';
@@ -11,6 +11,7 @@ interface FooterProps {
   onNavigate: (view: ViewMode, category?: CategorySlug | 'all') => void;
   onOpenSizeGuide: () => void;
   onOpenTrackOrder: () => void;
+  onOpenInstallApp?: () => void;
 }
 
 export const Footer: React.FC<FooterProps> = ({
@@ -19,6 +20,7 @@ export const Footer: React.FC<FooterProps> = ({
   onNavigate,
   onOpenSizeGuide,
   onOpenTrackOrder,
+  onOpenInstallApp,
 }) => {
   const t = TRANSLATIONS[lang];
   const [legalModal, setLegalModal] = useState<'privacy' | 'terms' | null>(null);
@@ -59,12 +61,23 @@ export const Footer: React.FC<FooterProps> = ({
               <p className="text-sm text-canvas-300/75 leading-relaxed max-w-sm">
                 {t.footerDesc}
               </p>
-              <button
-                onClick={() => onNavigate('shop', 'all')}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-gold-400 hover:bg-gold-500 text-forest-950 font-display font-bold text-sm transition-colors"
-              >
-                {t.ctaBtn} <ArrowRight className="h-4 w-4" />
-              </button>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  onClick={() => onNavigate('shop', 'all')}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-gold-400 hover:bg-gold-500 text-forest-950 font-display font-bold text-sm transition-colors"
+                >
+                  {t.ctaBtn} <ArrowRight className="h-4 w-4" />
+                </button>
+                {onOpenInstallApp && (
+                  <button
+                    onClick={onOpenInstallApp}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 text-white font-display font-bold text-sm transition-colors"
+                  >
+                    <Download className="h-4 w-4 text-gold-300" />
+                    {lang === 'en' ? 'Get App' : 'অ্যাপ ডাউনলোড'}
+                  </button>
+                )}
+              </div>
               <div className="flex items-center gap-3 pt-2">
                 {settings.facebookUrl && (
                   <a

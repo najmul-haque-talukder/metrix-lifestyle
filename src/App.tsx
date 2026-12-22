@@ -12,6 +12,7 @@ import { AuthModal } from './components/AuthModal';
 import { AccountDashboard } from './components/AccountDashboard';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { PromoPopupModal } from './components/PromoPopupModal';
+import { InstallAppModal } from './components/InstallAppModal';
 import {
   QuickSearchModal,
   SizeGuideModal,
@@ -115,14 +116,36 @@ export function App() {
   const [trackOpen, setTrackOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [popupOpen, setPopupOpen] = useState(false);
+  const [installModalOpen, setInstallModalOpen] = useState(false);
+  const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
+  const [isIosDevice, setIsIosDevice] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [showScrollTop, setShowScrollTop] = useState(false);
 
   useEffect(() => {
     const onScroll = () => setShowScrollTop(window.scrollY > 480);
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    const ios = /iphone|ipad|ipod/i.test(window.navigator.userAgent);
+    setIsIosDevice(ios);
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+    };
   }, []);
+
+  const handleInstallApp = async () => {
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+      setDeferredPrompt(null);
+      showToast(lang === 'en' ? 'App installed!' : 'অ্যাপ ইনস্টল সম্পন্ন!');
+    }
+  };
 
   useEffect(() => localStorage.setItem('metrix_products_v1', JSON.stringify(products)), [products]);
   useEffect(() => localStorage.setItem('metrix_orders_v1', JSON.stringify(orders)), [orders]);
@@ -620,6 +643,7 @@ export function App() {
         onNavigate={handleNavigate}
         onOpenSizeGuide={() => setSizeGuideOpen(true)}
         onOpenTrackOrder={() => setTrackOpen(true)}
+        onOpenInstallApp={() => setInstallModalOpen(true)}
       />
 
       {/* Interactive Modals & Drawers */}
@@ -678,6 +702,15 @@ export function App() {
         lang={lang}
         onClose={() => setPopupOpen(false)}
         onAction={(cat) => handleNavigate('shop', cat)}
+      />
+
+      <InstallAppModal
+        open={installModalOpen}
+        lang={lang}
+        canDirectInstall={!!deferredPrompt}
+        isIos={isIosDevice}
+        onInstallClick={handleInstallApp}
+        onClose={() => setInstallModalOpen(false)}
       />
 
       <MobileBottomNav

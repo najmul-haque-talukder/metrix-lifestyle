@@ -1,0 +1,25 @@
+{
+  "name": "Metrix Lifestyle — Your First Demand",
+  "short_name": "Metrix",
+  "description": "আধুনিক বাংলাদেশি ফ্যাশন ও আরামদায়ক পোশাকের অফিসিয়াল অ্যাপ",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4f5f2",
+  "theme_color": "#0d1f1b",
+  "icons": [
+    {
+      "src": "/images/favicon.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/images/favicon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
