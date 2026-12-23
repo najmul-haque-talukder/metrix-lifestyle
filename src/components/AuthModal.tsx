@@ -1,20 +1,23 @@
-import React, { useState } from 'react';
-import { X, Lock, Mail, User as UserIcon, Phone, MapPin, Loader2, Eye, EyeOff } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  X,
+  Lock,
+  Mail,
+  User as UserIcon,
+  Phone,
+  MapPin,
+  Eye,
+  EyeOff,
+  ShieldAlert,
+} from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { User } from '../types';
-import {
-  apiLogin,
-  apiRegister,
-  createLocalSession,
-  hashPassword,
-  isApiAuthEnabled,
-  saveApiSession,
-  verifyPassword,
-} from '../utils/auth';
+import { getCurrentDeviceLabel, getPasswordStrength } from '../utils/security';
 
 interface AuthModalProps {
   open: boolean;
   users: User[];
+  logoWhiteUrl?: string;
   initialTab?: 'login' | 'register';
   onClose: () => void;
   onLogin: (user: User) => void;
@@ -24,6 +27,7 @@ interface AuthModalProps {
 export const AuthModal: React.FC<AuthModalProps> = ({
   open,
   users,
+  logoWhiteUrl,
   initialTab = 'login',
   onClose,
   onLogin,
@@ -31,12 +35,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 }) => {
   const [tab, setTab] = useState<'login' | 'register'>(initialTab);
   const [error, setError] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const [showPass, setShowPass] = useState(false);
+
+  // Security: failed login lockout (5 attempts -> 30s cooldown)
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [lockSeconds, setLockSeconds] = useState(0);
 
   // Login state
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
-  const [showLoginPassword, setShowLoginPassword] = useState(false);
 
   // Register state
   const [name, setName] = useState('');
@@ -45,107 +52,106 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [city, setCity] = useState('ঢাকা');
   const [address, setAddress] = useState('');
   const [password, setPassword] = useState('');
-  const [showRegPassword, setShowRegPassword] = useState(false);
+
+  useEffect(() => {
+    if (lockSeconds <= 0) return;
+    const t = setTimeout(() => setLockSeconds((s) => Math.max(0, s - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [lockSeconds]);
 
   if (!open) return null;
 
-  const handleLoginSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    setSubmitting(true);
-    try {
-      const identifier = loginEmail.trim();
-      // 1) If PostgreSQL JWT API is configured, authenticate on the server!
-      if (isApiAuthEnabled()) {
-        const res = await apiLogin(identifier, loginPassword);
-        if (res) {
-          saveApiSession(res.user, res.token);
-          onLogin(res.user);
-          onClose();
-          return;
-        }
-      }
+  const strength = getPasswordStrength(password);
 
-      // 2) Salted SHA-256 constant-time verification against local users
-      const matched = users.find(
-        (u) =>
-          u.email.toLowerCase() === identifier.toLowerCase() ||
-          u.phone.replace(/\D/g, '') === identifier.replace(/\D/g, '')
-      );
-      if (!matched) {
-        setError('ইমেইল/ফোন অথবা পাসওয়ার্ড সঠিক নয়।');
-        return;
+  const handleLoginSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (lockSeconds > 0) return;
+    setError('');
+
+    const input = loginEmail.trim().toLowerCase();
+    const inputDigits = loginEmail.trim().replace(/\D/g, '');
+    const matched = users.find(
+      (u) =>
+        (u.email.toLowerCase() === input ||
+          (inputDigits.length >= 6 && u.phone.replace(/\D/g, '') === inputDigits)) &&
+        u.password === loginPassword
+    );
+
+    if (!matched) {
+      const nextFails = failedAttempts + 1;
+      setFailedAttempts(nextFails);
+      if (nextFails >= 5) {
+        setLockSeconds(30);
+        setFailedAttempts(0);
+        setError('অতিরিক্ত ভুল চেষ্টার কারণে ৩০ সেকেন্ডের জন্য লগইন লক করা হয়েছে।');
+      } else {
+        setError(`ইমেইল/ফোন অথবা পাসওয়ার্ড সঠিক নয়। (বাকি চেষ্টা: ${5 - nextFails})`);
       }
-      const valid = await verifyPassword(loginPassword, matched.password);
-      if (!valid) {
-        setError('ইমেইল/ফোন অথবা পাসওয়ার্ড সঠিক নয়।');
-        return;
-      }
-      createLocalSession(matched);
-      onLogin(matched);
-      onClose();
-    } catch (err: any) {
-      setError(err?.message || 'লগইন সম্পন্ন করা যায়নি। আবার চেষ্টা করুন।');
-    } finally {
-      setSubmitting(false);
+      return;
     }
+
+    if (matched.active === false) {
+      setError('এই অ্যাকাউন্টটি সাময়িকভাবে বন্ধ (Blocked) করা হয়েছে। অ্যাডমিনের সাথে যোগাযোগ করুন।');
+      return;
+    }
+
+    setFailedAttempts(0);
+    const deviceLabel = getCurrentDeviceLabel();
+    const existingDevices = matched.devices || [];
+    const updatedDevices = [
+      {
+        id: `dev-${Date.now().toString().slice(-5)}`,
+        device: deviceLabel,
+        location: matched.city || 'Bangladesh',
+        lastActive: 'Active now',
+        current: true,
+      },
+      ...existingDevices
+        .map((d) => ({ ...d, current: false }))
+        .filter((d) => d.device !== deviceLabel)
+        .slice(0, 4),
+    ];
+
+    onLogin({ ...matched, devices: updatedDevices });
+    setLoginPassword('');
+    onClose();
   };
 
-  const handleRegisterSubmit = async (e: React.FormEvent) => {
+  const handleRegisterSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     if (!name.trim() || !email.trim() || !phone.trim() || password.length < 6) {
-      setError('সব তথ্য সঠিকভাবে পূরণ করুন (পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের)।');
+      setError('সব তথ্য সঠিকভাবে পূরণ করুন (পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে)।');
       return;
     }
-    setSubmitting(true);
-    try {
-      // 1) Server-side bcrypt + JWT registration when VITE_API_URL is set
-      if (isApiAuthEnabled()) {
-        const res = await apiRegister({
-          name: name.trim(),
-          email: email.trim().toLowerCase(),
-          phone: phone.trim(),
-          password,
-          city: city.trim() || 'ঢাকা',
-          address: address.trim(),
-        });
-        if (res) {
-          saveApiSession(res.user, res.token);
-          onRegister(res.user);
-          onClose();
-          return;
-        }
-      }
-
-      // 2) Local salted SHA-256 hashed account creation (no plain-text password stored!)
-      const exists = users.some(
-        (u) => u.email.toLowerCase() === email.trim().toLowerCase()
-      );
-      if (exists) {
-        setError('এই ইমেইল দিয়ে ইতিমধ্যেই একটি অ্যাকাউন্ট আছে। লগইন করুন।');
-        return;
-      }
-      const hashed = await hashPassword(password);
-      const newUser: User = {
-        id: `usr-${Date.now().toString().slice(-4)}`,
-        name: name.trim(),
-        email: email.trim().toLowerCase(),
-        phone: phone.trim(),
-        password: hashed,
-        city: city.trim() || 'ঢাকা',
-        address: address.trim(),
-        role: 'customer',
-        createdAt: new Date().toISOString().slice(0, 10),
-      };
-      createLocalSession(newUser);
-      onRegister(newUser);
-      onClose();
-    } catch (err: any) {
-      setError(err?.message || 'রেজিস্ট্রেশন সম্পন্ন করা যায়নি।');
-    } finally {
-      setSubmitting(false);
+    const exists = users.some((u) => u.email.toLowerCase() === email.trim().toLowerCase());
+    if (exists) {
+      setError('এই ইমেইল দিয়ে ইতিমধ্যেই একটি অ্যাকাউন্ট আছে। লগইন করুন।');
+      return;
     }
+    const newUser: User = {
+      id: `usr-${Date.now().toString().slice(-5)}`,
+      name: name.trim(),
+      email: email.trim().toLowerCase(),
+      phone: phone.trim(),
+      password,
+      city: city.trim() || 'ঢাকা',
+      address: address.trim(),
+      role: 'customer',
+      active: true,
+      devices: [
+        {
+          id: `dev-${Date.now().toString().slice(-5)}`,
+          device: getCurrentDeviceLabel(),
+          location: city.trim() || 'Bangladesh',
+          lastActive: 'Active now',
+          current: true,
+        },
+      ],
+      createdAt: new Date().toISOString().slice(0, 10),
+    };
+    onRegister(newUser);
+    onClose();
   };
 
   return (
@@ -160,9 +166,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {/* Header */}
         <div className="bg-forest-900 px-6 py-5 text-white flex items-center justify-between">
           <div>
-            <BrandLogo variant="light" compact />
+            <BrandLogo variant="light" compact customSrc={logoWhiteUrl} />
             <h3 className="font-display text-xl font-bold mt-2">
-              {tab === 'login' ? 'অ্যাকাউন্টে লগইন করুন' : 'নতুন অ্যাকাউন্ট খুলুন'}
+              {tab === 'login' ? 'নিরাপদ লগইন' : 'নতুন অ্যাকাউন্ট খুলুন'}
             </h3>
           </div>
           <button
@@ -208,13 +214,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {/* Body */}
         <div className="p-6 overflow-y-auto space-y-4">
           {error && (
-            <div className="px-4 py-2.5 rounded-xl bg-crimson-500/10 border border-crimson-500/30 text-crimson-600 text-xs font-medium">
-              {error}
+            <div className="px-4 py-2.5 rounded-xl bg-crimson-500/10 border border-crimson-500/30 text-crimson-600 text-xs font-medium flex items-center gap-2">
+              <ShieldAlert className="h-4 w-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {lockSeconds > 0 && (
+            <div className="px-4 py-2.5 rounded-xl bg-gold-400/20 border border-gold-400/40 text-forest-900 text-xs font-bold text-center">
+              নিরাপত্তার জন্য অপেক্ষা করুন: {lockSeconds} সেকেন্ড
             </div>
           )}
 
           {tab === 'login' ? (
-            <form onSubmit={handleLoginSubmit} className="space-y-4">
+            <form onSubmit={handleLoginSubmit} className="space-y-4" autoComplete="off">
               <div>
                 <label className="block text-xs font-bold text-forest-900 mb-1">
                   ইমেইল অথবা মোবাইল নম্বর
@@ -225,7 +238,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     required
                     value={loginEmail}
                     onChange={(e) => setLoginEmail(e.target.value)}
-                    placeholder="you@email.com"
+                    placeholder="আপনার ইমেইল অথবা ফোন নম্বর"
+                    autoComplete="username"
                     className="w-full h-11 pl-10 pr-4 rounded-xl border border-canvas-300 text-sm focus:outline-none focus:border-forest-900"
                   />
                 </div>
@@ -236,41 +250,34 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <div className="relative">
                   <Lock className="h-4 w-4 text-forest-600/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
-                    type={showLoginPassword ? 'text' : 'password'}
+                    type={showPass ? 'text' : 'password'}
                     required
                     value={loginPassword}
                     onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="••••••"
-                    className="w-full h-11 pl-10 pr-11 rounded-xl border border-canvas-300 text-sm focus:outline-none focus:border-forest-900"
+                    placeholder="••••••••"
+                    autoComplete="current-password"
+                    className="w-full h-11 pl-10 pr-10 rounded-xl border border-canvas-300 text-sm focus:outline-none focus:border-forest-900"
                   />
                   <button
                     type="button"
-                    onClick={() => setShowLoginPassword((prev) => !prev)}
-                    aria-label={showLoginPassword ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-forest-600/70 hover:text-forest-900 p-1"
+                    onClick={() => setShowPass(!showPass)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-forest-600 hover:text-forest-900"
                   >
-                    {showLoginPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
               </div>
 
               <button
                 type="submit"
-                disabled={submitting}
-                className="w-full h-11 rounded-full bg-gold-400 hover:bg-gold-500 disabled:opacity-60 text-forest-950 font-display font-bold text-base transition-colors inline-flex items-center justify-center gap-2"
+                disabled={lockSeconds > 0}
+                className="w-full h-11 rounded-full bg-gold-400 hover:bg-gold-500 disabled:opacity-50 text-forest-950 font-display font-bold text-base transition-colors"
               >
-                {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-                লগইন করুন
+                {lockSeconds > 0 ? `অপেক্ষা করুন (${lockSeconds}s)` : 'লগইন করুন'}
               </button>
-
-              <p className="text-[11px] text-center text-forest-600/80">
-                {isApiAuthEnabled()
-                  ? '🔒 PostgreSQL + JWT সিকিউর অথেনটিকেশন চালু'
-                  : '🔒 সল্টেড SHA-256 হ্যাশ ও ২৪ ঘণ্টার সেশন সিকিউরিটি চালু'}
-              </p>
             </form>
           ) : (
-            <form onSubmit={handleRegisterSubmit} className="space-y-3.5">
+            <form onSubmit={handleRegisterSubmit} className="space-y-3.5" autoComplete="off">
               <div>
                 <label className="block text-xs font-bold text-forest-900 mb-1">পূর্ণ নাম *</label>
                 <div className="relative">
@@ -279,7 +286,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="আপনার নাম লিখুন"
+                    placeholder="আপনার পূর্ণ নাম"
                     className="w-full h-10 pl-10 pr-3 rounded-xl border border-canvas-300 text-sm focus:outline-none focus:border-forest-900"
                   />
                 </div>
@@ -293,7 +300,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@email.com"
+                    placeholder="you@domain.com"
                     className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm focus:outline-none focus:border-forest-900"
                   />
                 </div>
@@ -326,25 +333,41 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <label className="block text-xs font-bold text-forest-900 mb-1">পাসওয়ার্ড *</label>
                   <div className="relative">
                     <input
-                      type={showRegPassword ? 'text' : 'password'}
+                      type={showPass ? 'text' : 'password'}
                       required
-                      minLength={6}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="কমপক্ষে ৬ অক্ষর"
-                      className="w-full h-10 pl-3 pr-10 rounded-xl border border-canvas-300 text-sm focus:outline-none focus:border-forest-900"
+                      className="w-full h-10 pl-3 pr-9 rounded-xl border border-canvas-300 text-sm focus:outline-none focus:border-forest-900"
                     />
                     <button
                       type="button"
-                      onClick={() => setShowRegPassword((prev) => !prev)}
-                      aria-label={showRegPassword ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-forest-600/70 hover:text-forest-900 p-1"
+                      onClick={() => setShowPass(!showPass)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-forest-600"
                     >
-                      {showRegPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      {showPass ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                     </button>
                   </div>
                 </div>
               </div>
+
+              {password && (
+                <div className="space-y-1">
+                  <div className="flex gap-1 h-1.5">
+                    {[1, 2, 3, 4, 5].map((i) => (
+                      <div
+                        key={i}
+                        className={`flex-1 rounded-full ${
+                          i <= strength.score ? strength.color : 'bg-canvas-200'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <p className="text-[11px] font-medium text-forest-700">
+                    পাসওয়ার্ড শক্তি: {strength.label}
+                  </p>
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-bold text-forest-900 mb-1">
@@ -363,10 +386,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
               <button
                 type="submit"
-                disabled={submitting}
-                className="w-full h-11 rounded-full bg-crimson-500 hover:bg-crimson-600 disabled:opacity-60 text-white font-display font-bold text-base transition-colors inline-flex items-center justify-center gap-2"
+                className="w-full h-11 rounded-full bg-crimson-500 hover:bg-crimson-600 text-white font-display font-bold text-base transition-colors"
               >
-                {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
                 অ্যাকাউন্ট তৈরি করুন
               </button>
             </form>

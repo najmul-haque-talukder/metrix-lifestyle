@@ -50,7 +50,24 @@ export interface CartItem {
 
 export type OrderStatus = 'pending' | 'confirmed' | 'shipped' | 'delivered' | 'cancelled';
 
-export type UserRole = 'customer' | 'admin';
+export type UserRole = 'customer' | 'staff' | 'admin';
+
+export interface LoginDevice {
+  id: string;
+  device: string;
+  location: string;
+  lastActive: string;
+  current?: boolean;
+}
+
+export interface NavItemConfig {
+  id: string;
+  label: string;
+  labelEn: string;
+  type: 'home' | 'shop' | 'mega' | 'section' | 'url';
+  target: string;
+  visible: boolean;
+}
 
 export interface User {
   id: string;
@@ -61,6 +78,9 @@ export interface User {
   city: string;
   address: string;
   role: UserRole;
+  active?: boolean;
+  permissions?: string[];
+  devices?: LoginDevice[];
   createdAt: string;
 }
 

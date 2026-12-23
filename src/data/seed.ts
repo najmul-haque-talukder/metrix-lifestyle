@@ -3,6 +3,7 @@ import {
   DropEvent,
   HeroSlide,
   LookbookStory,
+  NavItemConfig,
   Order,
   Product,
   PromoPopupConfig,
@@ -10,6 +11,16 @@ import {
   StyleGuide,
   User,
 } from '../types';
+
+export const DEFAULT_NAV_ITEMS: NavItemConfig[] = [
+  { id: 'nav-home', label: 'হোম', labelEn: 'Home', type: 'home', target: 'storefront', visible: true },
+  { id: 'nav-shop', label: 'কালেকশন', labelEn: 'Collection', type: 'shop', target: 'all', visible: true },
+  { id: 'nav-mens', label: 'পুরুষদের', labelEn: 'Men', type: 'mega', target: 'mens', visible: true },
+  { id: 'nav-womens', label: 'নারীদের', labelEn: 'Women', type: 'mega', target: 'womens', visible: true },
+  { id: 'nav-toolbox', label: 'টুলবক্স', labelEn: 'Toolbox', type: 'mega', target: 'toolbox', visible: true },
+  { id: 'nav-lookbook', label: 'লুকবুক', labelEn: 'Lookbook', type: 'section', target: 'lookbook', visible: true },
+  { id: 'nav-drops', label: 'অফার ও ড্রপ', labelEn: 'Offers & Drops', type: 'section', target: 'drops', visible: true },
+];
 
 export const SEED_USERS: User[] = [
   {
@@ -21,6 +32,17 @@ export const SEED_USERS: User[] = [
     city: 'ঢাকা',
     address: 'রাজাবাড়ি চৌরাস্তা, কামারপাড়া, উত্তরা',
     role: 'admin',
+    active: true,
+    permissions: ['products', 'orders', 'customers', 'emails', 'content', 'settings'],
+    devices: [
+      {
+        id: 'dev-adm-1',
+        device: 'Chrome · Windows (Desktop)',
+        location: 'Uttara, Dhaka',
+        lastActive: 'Active now',
+        current: true,
+      },
+    ],
     createdAt: '2026-12-22',
   },
 ];

@@ -202,6 +202,22 @@ export function App() {
   useEffect(() => localStorage.setItem('metrix_slides_v1', JSON.stringify(heroSlides)), [heroSlides]);
   useEffect(() => localStorage.setItem('metrix_popup_v1', JSON.stringify(popupConfig)), [popupConfig]);
   useEffect(() => localStorage.setItem('metrix_settings_v1', JSON.stringify(settings)), [settings]);
+
+  // Production sync: load live store settings (including navItems visibility!) from PostgreSQL API
+  useEffect(() => {
+    const apiBase = ((import.meta as any).env?.VITE_API_URL || '').replace(/\/$/, '');
+    const endpoint = apiBase ? `${apiBase}/api/settings` : '/api/settings';
+    fetch(endpoint)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && typeof data === 'object' && Array.isArray(data.navItems) && data.navItems.length > 0) {
+          setSettings((prev) => ({ ...prev, ...data }));
+        }
+      })
+      .catch(() => {
+        // Fallback silently to local state when API server is offline
+      });
+  }, []);
   // Live favicon update whenever admin changes favicon
   useEffect(() => {
     if (!settings.faviconUrl) return;

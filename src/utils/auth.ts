@@ -1,4 +1,4 @@
-import { User } from '../types';
+import { User, UserRole } from '../types';
 
 const API_URL = (import.meta as any).env?.VITE_API_URL?.replace(/\/$/, '') || '';
 const SESSION_KEY = 'metrix_session_v2';
@@ -6,7 +6,7 @@ const SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 export interface AuthSession {
   userId: string;
-  role: 'customer' | 'admin';
+  role: UserRole;
   token: string;
   expiresAt: number;
 }

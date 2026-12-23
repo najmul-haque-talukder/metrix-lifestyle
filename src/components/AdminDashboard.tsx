@@ -173,6 +173,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [showAdminPassword, setShowAdminPassword] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [loginAttempts, setLoginAttempts] = useState(0);
+  const [navSavedNotice, setNavSavedNotice] = useState(false);
   const [lockoutUntil, setLockoutUntil] = useState(0);
 
   const [tab, setTab] = useState<AdminTab>('overview');
@@ -2883,7 +2884,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             ),
                           })
                         }
-                        className={`px-3 py-1 rounded-full text-[11px] font-bold ${
+                        className={`px-3.5 py-1.5 rounded-full text-[11px] font-bold transition-colors ${
                           nav.visible
                             ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                             : 'bg-canvas-200 text-forest-600'
@@ -2891,23 +2892,46 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       >
                         {nav.visible ? (isEn ? 'Shown' : 'চালু') : isEn ? 'Hidden' : 'বন্ধ'}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          requestDelete(nav.label, () =>
-                            onUpdateSettings({
-                              ...settings,
-                              navItems: currentNavItems.filter((x) => x.id !== nav.id),
-                            })
-                          )
-                        }
-                        className="h-8 w-8 rounded-lg hover:bg-crimson-500/10 text-crimson-600 flex items-center justify-center"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
                     </div>
                   </div>
                 ))}
+              </div>
+
+              {/* Explicit Save & Database Sync Button (No Direct Delete!) */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                <p className="text-xs text-forest-600">
+                  {isEn
+                    ? 'Tip: Toggle any menu item Hidden/Shown instead of deleting, then click Save to update.'
+                    : 'টিপস: মেনু মুছে ফেলার বদলে চালু/বন্ধ করে নিচের সেভ বাটনে ক্লিক করে ডাটাবেস আপডেট করুন।'}
+                </p>
+                <div className="flex items-center gap-3">
+                  {navSavedNotice && (
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
+                      <CheckCircle2 className="h-4 w-4" />
+                      {isEn ? 'Navigation saved & updated!' : 'নেভিগেশন সেভ ও আপডেট হয়েছে!'}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const updatedSettings = { ...settings, navItems: currentNavItems };
+                      onUpdateSettings(updatedSettings);
+                      // Production sync directly to PostgreSQL API
+                      const apiBase = ((import.meta as any).env?.VITE_API_URL || '').replace(/\/$/, '');
+                      const endpoint = apiBase ? `${apiBase}/api/settings` : '/api/settings';
+                      fetch(endpoint, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(updatedSettings),
+                      }).catch(() => {});
+                      setNavSavedNotice(true);
+                      setTimeout(() => setNavSavedNotice(false), 3000);
+                    }}
+                    className="px-6 py-2.5 rounded-full bg-forest-900 hover:bg-crimson-500 text-gold-300 hover:text-white font-display font-bold text-sm transition-colors shadow-sm"
+                  >
+                    {isEn ? 'Save Navigation' : 'নেভিগেশন সেভ করুন'}
+                  </button>
+                </div>
               </div>
             </div>
 
