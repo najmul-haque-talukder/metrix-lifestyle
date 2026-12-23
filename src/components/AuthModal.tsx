@@ -63,12 +63,101 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [address, setAddress] = useState('');
   const [password, setPassword] = useState('');
 
-  // Google Sign-In state
+  // Google Sign-In state (Real Google Identity Services OAuth + safe fallback)
   const [googlePromptOpen, setGooglePromptOpen] = useState(false);
   const [googleEmail, setGoogleEmail] = useState('');
   const [googleName, setGoogleName] = useState('');
+  const googleClientId = (import.meta as any).env?.VITE_GOOGLE_CLIENT_ID || '';
 
   const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+  const completeGoogleSignIn = (gEmail: string, gName?: string, gPicture?: string) => {
+    const cleanEmail = gEmail.trim().toLowerCase();
+    const existing = users.find((u) => u.email.toLowerCase() === cleanEmail);
+    if (existing) {
+      if (existing.active === false) {
+        setError('এই অ্যাকাউন্টটি ব্লক করা হয়েছে।');
+        return;
+      }
+      onLogin({
+        ...existing,
+        avatarUrl: existing.avatarUrl || gPicture,
+        devices: [
+          {
+            id: `dev-${Date.now().toString().slice(-5)}`,
+            device: `${getCurrentDeviceLabel()} (Google)`,
+            location: existing.city || 'Bangladesh',
+            lastActive: 'Active now',
+            current: true,
+          },
+          ...(existing.devices || []).map((d) => ({ ...d, current: false })).slice(0, 3),
+        ],
+      });
+    } else {
+      const newGoogleUser: User = {
+        id: `usr-g-${Date.now().toString().slice(-5)}`,
+        name: gName?.trim() || cleanEmail.split('@')[0],
+        email: cleanEmail,
+        phone: '',
+        password: `google_oauth_${Date.now()}`,
+        city: 'ঢাকা',
+        address: '',
+        avatarUrl: gPicture,
+        role: 'customer',
+        active: true,
+        devices: [
+          {
+            id: `dev-${Date.now().toString().slice(-5)}`,
+            device: `${getCurrentDeviceLabel()} (Google)`,
+            location: 'Bangladesh',
+            lastActive: 'Active now',
+            current: true,
+          },
+        ],
+        createdAt: new Date().toISOString().slice(0, 10),
+      };
+      onRegister(newGoogleUser);
+    }
+    setGooglePromptOpen(false);
+    onClose();
+  };
+
+  const handleTriggerGoogleOAuth = () => {
+    setError('');
+    const g = (window as any).google;
+    if (googleClientId && g?.accounts?.id) {
+      try {
+        g.accounts.id.initialize({
+          client_id: googleClientId,
+          callback: (response: { credential?: string }) => {
+            if (!response?.credential) return;
+            try {
+              const payloadBase64 = response.credential.split('.')[1];
+              const decoded = JSON.parse(
+                decodeURIComponent(
+                  atob(payloadBase64.replace(/-/g, '+').replace(/_/g, '/'))
+                    .split('')
+                    .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+                    .join('')
+                )
+              );
+              if (decoded.email) {
+                completeGoogleSignIn(decoded.email, decoded.name, decoded.picture);
+              }
+            } catch {
+              setError('Google লগইন তথ্য পড়া যায়নি। আবার চেষ্টা করুন।');
+            }
+          },
+        });
+        g.accounts.id.prompt();
+        return;
+      } catch {
+        // Fallback below if popup blocked
+      }
+    }
+    // Fallback when VITE_GOOGLE_CLIENT_ID is not yet set in env
+    setGooglePromptOpen(true);
+  };
 
   useEffect(() => {
     if (lockSeconds <= 0) return;
@@ -334,10 +423,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
               <button
                 type="button"
-                onClick={() => {
-                  setError('');
-                  setGooglePromptOpen(true);
-                }}
+                onClick={handleTriggerGoogleOAuth}
                 className="w-full h-11 rounded-full border border-canvas-300 bg-white hover:bg-canvas-50 text-forest-900 font-display font-bold text-sm inline-flex items-center justify-center gap-2.5 transition-colors shadow-sm"
               >
                 <svg viewBox="0 0 24 24" className="h-4 w-4">
@@ -574,10 +660,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
               <button
                 type="button"
-                onClick={() => {
-                  setError('');
-                  setGooglePromptOpen(true);
-                }}
+                onClick={handleTriggerGoogleOAuth}
                 className="w-full h-11 rounded-full border border-canvas-300 bg-white hover:bg-canvas-50 text-forest-900 font-display font-bold text-sm inline-flex items-center justify-center gap-2.5 transition-colors shadow-sm"
               >
                 <svg viewBox="0 0 24 24" className="h-4 w-4">
@@ -601,51 +684,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   setError('সঠিক Google/Gmail ইমেইল লিখুন।');
                   return;
                 }
-                const existing = users.find((u) => u.email.toLowerCase() === gEmail);
-                if (existing) {
-                  if (existing.active === false) {
-                    setError('এই অ্যাকাউন্টটি ব্লক করা হয়েছে।');
-                    return;
-                  }
-                  onLogin({
-                    ...existing,
-                    devices: [
-                      {
-                        id: `dev-${Date.now().toString().slice(-5)}`,
-                        device: `${getCurrentDeviceLabel()} (Google)`,
-                        location: existing.city || 'Bangladesh',
-                        lastActive: 'Active now',
-                        current: true,
-                      },
-                      ...(existing.devices || []).map((d) => ({ ...d, current: false })).slice(0, 3),
-                    ],
-                  });
-                } else {
-                  const newGoogleUser: User = {
-                    id: `usr-g-${Date.now().toString().slice(-5)}`,
-                    name: googleName.trim() || gEmail.split('@')[0],
-                    email: gEmail,
-                    phone: '',
-                    password: `google_oauth_${Date.now()}`,
-                    city: 'ঢাকা',
-                    address: '',
-                    role: 'customer',
-                    active: true,
-                    devices: [
-                      {
-                        id: `dev-${Date.now().toString().slice(-5)}`,
-                        device: `${getCurrentDeviceLabel()} (Google)`,
-                        location: 'Bangladesh',
-                        lastActive: 'Active now',
-                        current: true,
-                      },
-                    ],
-                    createdAt: new Date().toISOString().slice(0, 10),
-                  };
-                  onRegister(newGoogleUser);
-                }
-                setGooglePromptOpen(false);
-                onClose();
+                completeGoogleSignIn(gEmail, googleName.trim());
               }}
               className="p-4 rounded-2xl bg-canvas-100 border border-canvas-200 space-y-2.5"
             >
