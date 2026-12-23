@@ -15,7 +15,7 @@ export const TRANSLATIONS = {
     utilSize: 'সাইজ গাইড',
     utilLogin: 'লগইন / সাইন ইন',
     utilAdmin: 'অ্যাডমিন',
-    bag: 'ব্যাগ',
+    bag: 'কার্ট',
     searchAria: 'খুঁজুন',
 
     // Hero
@@ -86,7 +86,7 @@ export const TRANSLATIONS = {
     utilSize: 'Size Guide',
     utilLogin: 'Sign In / Up',
     utilAdmin: 'Admin',
-    bag: 'Bag',
+    bag: 'Cart',
     searchAria: 'Search',
 
     // Hero

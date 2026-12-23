@@ -74,9 +74,14 @@ export interface User {
   name: string;
   email: string;
   phone: string;
+  altPhone?: string;
   password: string;
   city: string;
   address: string;
+  gender?: string;
+  dob?: string;
+  preferredSize?: ProductSize;
+  avatarUrl?: string;
   role: UserRole;
   active?: boolean;
   permissions?: string[];
@@ -141,6 +146,24 @@ export interface SizeChartRow {
   shoulder: string;
 }
 
+export type SocialPlatform =
+  | 'facebook'
+  | 'instagram'
+  | 'youtube'
+  | 'whatsapp'
+  | 'tiktok'
+  | 'linkedin'
+  | 'twitter'
+  | 'website';
+
+export interface SocialLink {
+  id: string;
+  platform: SocialPlatform;
+  label: string;
+  url: string;
+  active: boolean;
+}
+
 export interface EmailTemplate {
   subject: string;
   body: string;
@@ -158,6 +181,7 @@ export interface StoreSettings {
   instagramUrl?: string;
   youtubeUrl?: string;
   whatsappUrl?: string;
+  socialLinks?: SocialLink[];
   dhakaDelivery: number;
   outsideDelivery: number;
   freeDeliveryMin: number;

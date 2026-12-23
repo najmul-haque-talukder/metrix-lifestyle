@@ -229,8 +229,8 @@ export const ShopCatalog: React.FC<ShopCatalogProps> = ({
                           ? 'Sold Out'
                           : 'স্টক শেষ'
                         : isEn
-                        ? 'Add to Bag'
-                        : 'ব্যাগে যোগ'}
+                        ? 'Add to Cart'
+                        : 'কার্টে যোগ'}
                     </span>
                     <span className="sm:hidden">{product.stock === 0 ? '×' : isEn ? 'Add' : 'যোগ'}</span>
                   </button>

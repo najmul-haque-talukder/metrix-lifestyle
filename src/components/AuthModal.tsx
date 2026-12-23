@@ -22,6 +22,7 @@ interface AuthModalProps {
   onClose: () => void;
   onLogin: (user: User) => void;
   onRegister: (user: User) => void;
+  onResetPassword?: (userId: string, newPassword: string) => void;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
@@ -32,10 +33,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onClose,
   onLogin,
   onRegister,
+  onResetPassword,
 }) => {
-  const [tab, setTab] = useState<'login' | 'register'>(initialTab);
+  const [tab, setTab] = useState<'login' | 'register' | 'forgot'>(initialTab);
   const [error, setError] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
   const [showPass, setShowPass] = useState(false);
+
+  // Forgot password state
+  const [forgotIdentifier, setForgotIdentifier] = useState('');
+  const [forgotUserId, setForgotUserId] = useState<string | null>(null);
+  const [generatedOtp, setGeneratedOtp] = useState('');
+  const [enteredOtp, setEnteredOtp] = useState('');
+  const [resetNewPass, setResetNewPass] = useState('');
 
   // Security: failed login lockout (5 attempts -> 30s cooldown)
   const [failedAttempts, setFailedAttempts] = useState(0);
@@ -52,6 +62,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [city, setCity] = useState('ঢাকা');
   const [address, setAddress] = useState('');
   const [password, setPassword] = useState('');
+
+  // Google Sign-In state
+  const [googlePromptOpen, setGooglePromptOpen] = useState(false);
+  const [googleEmail, setGoogleEmail] = useState('');
+  const [googleName, setGoogleName] = useState('');
+
+  const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
   useEffect(() => {
     if (lockSeconds <= 0) return;
@@ -70,6 +87,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
     const input = loginEmail.trim().toLowerCase();
     const inputDigits = loginEmail.trim().replace(/\D/g, '');
+    if (input.includes('@') && !EMAIL_REGEX.test(input)) {
+      setError('সঠিক ইমেইল ফরম্যাট লিখুন (যেমন: name@example.com)।');
+      return;
+    }
     const matched = users.find(
       (u) =>
         (u.email.toLowerCase() === input ||
@@ -124,6 +145,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setError('সব তথ্য সঠিকভাবে পূরণ করুন (পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে)।');
       return;
     }
+    if (!EMAIL_REGEX.test(email.trim())) {
+      setError('সঠিক ইমেইল ঠিকানা লিখুন (যেমন: name@gmail.com)।');
+      return;
+    }
     const exists = users.some((u) => u.email.toLowerCase() === email.trim().toLowerCase());
     if (exists) {
       setError('এই ইমেইল দিয়ে ইতিমধ্যেই একটি অ্যাকাউন্ট আছে। লগইন করুন।');
@@ -168,7 +193,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           <div>
             <BrandLogo variant="light" compact customSrc={logoWhiteUrl} />
             <h3 className="font-display text-xl font-bold mt-2">
-              {tab === 'login' ? 'নিরাপদ লগইন' : 'নতুন অ্যাকাউন্ট খুলুন'}
+              {tab === 'login'
+                ? 'নিরাপদ লগইন'
+                : tab === 'forgot'
+                ? 'পাসওয়ার্ড রিসেট করুন'
+                : 'নতুন অ্যাকাউন্ট খুলুন'}
             </h3>
           </div>
           <button
@@ -213,6 +242,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
         {/* Body */}
         <div className="p-6 overflow-y-auto space-y-4">
+          {successMsg && (
+            <div className="px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">
+              {successMsg}
+            </div>
+          )}
+
           {error && (
             <div className="px-4 py-2.5 rounded-xl bg-crimson-500/10 border border-crimson-500/30 text-crimson-600 text-xs font-medium flex items-center gap-2">
               <ShieldAlert className="h-4 w-4 shrink-0" />
@@ -266,6 +301,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
+                <div className="flex justify-end mt-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError('');
+                      setSuccessMsg('');
+                      setForgotUserId(null);
+                      setGeneratedOtp('');
+                      setTab('forgot');
+                    }}
+                    className="text-xs font-bold text-crimson-600 hover:underline"
+                  >
+                    পাসওয়ার্ড ভুলে গেছেন?
+                  </button>
+                </div>
               </div>
 
               <button
@@ -275,7 +325,138 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               >
                 {lockSeconds > 0 ? `অপেক্ষা করুন (${lockSeconds}s)` : 'লগইন করুন'}
               </button>
+
+              <div className="relative py-1 flex items-center">
+                <div className="flex-1 border-t border-canvas-200" />
+                <span className="px-3 text-[11px] text-forest-600">অথবা</span>
+                <div className="flex-1 border-t border-canvas-200" />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setError('');
+                  setGooglePromptOpen(true);
+                }}
+                className="w-full h-11 rounded-full border border-canvas-300 bg-white hover:bg-canvas-50 text-forest-900 font-display font-bold text-sm inline-flex items-center justify-center gap-2.5 transition-colors shadow-sm"
+              >
+                <svg viewBox="0 0 24 24" className="h-4 w-4">
+                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"/>
+                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+                </svg>
+                Google দিয়ে চালিয়ে যান
+              </button>
             </form>
+          ) : tab === 'forgot' ? (
+            <div className="space-y-4">
+              {!forgotUserId ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setError('');
+                    const input = forgotIdentifier.trim().toLowerCase();
+                    const digits = forgotIdentifier.trim().replace(/\D/g, '');
+                    const matched = users.find(
+                      (u) =>
+                        u.email.toLowerCase() === input ||
+                        (digits.length >= 6 && u.phone.replace(/\D/g, '') === digits)
+                    );
+                    if (!matched) {
+                      setError('এই ইমেইল বা মোবাইল নম্বর দিয়ে কোনো অ্যাকাউন্ট পাওয়া যায়নি।');
+                      return;
+                    }
+                    const otp = String(Math.floor(100000 + Math.random() * 900000));
+                    setGeneratedOtp(otp);
+                    setForgotUserId(matched.id);
+                    setSuccessMsg(`যাচাইকরণ কোড (OTP) পাঠানো হয়েছে! (ডেমো কোড: ${otp})`);
+                  }}
+                  className="space-y-3.5"
+                >
+                  <p className="text-xs text-forest-600 leading-relaxed">
+                    আপনার রেজিস্টার্ড ইমেইল অথবা মোবাইল নম্বর দিন—আমরা একটি ৬ সংখ্যার OTP কোড পাঠাবো।
+                  </p>
+                  <input
+                    required
+                    value={forgotIdentifier}
+                    onChange={(e) => setForgotIdentifier(e.target.value)}
+                    placeholder="Enter your email or phone"
+                    className="w-full h-11 px-4 rounded-xl border border-canvas-300 text-sm focus:outline-none focus:border-forest-900"
+                  />
+                  <button
+                    type="submit"
+                    className="w-full h-11 rounded-full bg-forest-900 hover:bg-crimson-500 text-gold-300 hover:text-white font-display font-bold text-sm transition-colors"
+                  >
+                    OTP কোড পাঠান
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab('login');
+                      setError('');
+                      setSuccessMsg('');
+                    }}
+                    className="w-full py-1.5 text-xs font-bold text-forest-700 hover:underline"
+                  >
+                    ← লগইনে ফিরে যান
+                  </button>
+                </form>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setError('');
+                    if (enteredOtp.trim() !== generatedOtp) {
+                      setError('OTP কোডটি সঠিক নয়।');
+                      return;
+                    }
+                    if (resetNewPass.length < 6) {
+                      setError('নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।');
+                      return;
+                    }
+                    if (onResetPassword) {
+                      onResetPassword(forgotUserId, resetNewPass);
+                    }
+                    setForgotUserId(null);
+                    setEnteredOtp('');
+                    setResetNewPass('');
+                    setGeneratedOtp('');
+                    setTab('login');
+                    setSuccessMsg('✓ পাসওয়ার্ড সফলভাবে রিসেট হয়েছে! এখন নতুন পাসওয়ার্ড দিয়ে লগইন করুন।');
+                  }}
+                  className="space-y-3.5"
+                >
+                  <div>
+                    <label className="block text-xs font-bold text-forest-900 mb-1">৬ সংখ্যার OTP কোড</label>
+                    <input
+                      required
+                      value={enteredOtp}
+                      onChange={(e) => setEnteredOtp(e.target.value)}
+                      placeholder="123456"
+                      className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm tracking-widest font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-forest-900 mb-1">নতুন পাসওয়ার্ড</label>
+                    <input
+                      type="password"
+                      required
+                      value={resetNewPass}
+                      onChange={(e) => setResetNewPass(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full h-11 rounded-full bg-crimson-500 hover:bg-crimson-600 text-white font-display font-bold text-sm"
+                  >
+                    নতুন পাসওয়ার্ড সেট করুন
+                  </button>
+                </form>
+              )}
+            </div>
           ) : (
             <form onSubmit={handleRegisterSubmit} className="space-y-3.5" autoComplete="off">
               <div>
@@ -390,6 +571,114 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               >
                 অ্যাকাউন্ট তৈরি করুন
               </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setError('');
+                  setGooglePromptOpen(true);
+                }}
+                className="w-full h-11 rounded-full border border-canvas-300 bg-white hover:bg-canvas-50 text-forest-900 font-display font-bold text-sm inline-flex items-center justify-center gap-2.5 transition-colors shadow-sm"
+              >
+                <svg viewBox="0 0 24 24" className="h-4 w-4">
+                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"/>
+                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+                </svg>
+                Google দিয়ে সাইন আপ করুন
+              </button>
+            </form>
+          )}
+
+          {/* Quick Google Sign-In Dialog */}
+          {googlePromptOpen && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const gEmail = googleEmail.trim().toLowerCase();
+                if (!EMAIL_REGEX.test(gEmail)) {
+                  setError('সঠিক Google/Gmail ইমেইল লিখুন।');
+                  return;
+                }
+                const existing = users.find((u) => u.email.toLowerCase() === gEmail);
+                if (existing) {
+                  if (existing.active === false) {
+                    setError('এই অ্যাকাউন্টটি ব্লক করা হয়েছে।');
+                    return;
+                  }
+                  onLogin({
+                    ...existing,
+                    devices: [
+                      {
+                        id: `dev-${Date.now().toString().slice(-5)}`,
+                        device: `${getCurrentDeviceLabel()} (Google)`,
+                        location: existing.city || 'Bangladesh',
+                        lastActive: 'Active now',
+                        current: true,
+                      },
+                      ...(existing.devices || []).map((d) => ({ ...d, current: false })).slice(0, 3),
+                    ],
+                  });
+                } else {
+                  const newGoogleUser: User = {
+                    id: `usr-g-${Date.now().toString().slice(-5)}`,
+                    name: googleName.trim() || gEmail.split('@')[0],
+                    email: gEmail,
+                    phone: '',
+                    password: `google_oauth_${Date.now()}`,
+                    city: 'ঢাকা',
+                    address: '',
+                    role: 'customer',
+                    active: true,
+                    devices: [
+                      {
+                        id: `dev-${Date.now().toString().slice(-5)}`,
+                        device: `${getCurrentDeviceLabel()} (Google)`,
+                        location: 'Bangladesh',
+                        lastActive: 'Active now',
+                        current: true,
+                      },
+                    ],
+                    createdAt: new Date().toISOString().slice(0, 10),
+                  };
+                  onRegister(newGoogleUser);
+                }
+                setGooglePromptOpen(false);
+                onClose();
+              }}
+              className="p-4 rounded-2xl bg-canvas-100 border border-canvas-200 space-y-2.5"
+            >
+              <p className="text-xs font-bold text-forest-900">আপনার Google অ্যাকাউন্ট দিন</p>
+              <input
+                type="email"
+                required
+                value={googleEmail}
+                onChange={(e) => setGoogleEmail(e.target.value)}
+                placeholder="Enter your Gmail address"
+                className="w-full h-9 px-3 rounded-lg bg-white border border-canvas-300 text-xs"
+              />
+              <input
+                value={googleName}
+                onChange={(e) => setGoogleName(e.target.value)}
+                placeholder="আপনার নাম (ঐচ্ছিক)"
+                className="w-full h-9 px-3 rounded-lg bg-white border border-canvas-300 text-xs"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setGooglePromptOpen(false)}
+                  className="px-3 py-1.5 rounded-full text-xs text-forest-700"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 rounded-full bg-forest-900 text-gold-300 text-xs font-bold"
+                >
+                  চালিয়ে যান
+                </button>
+              </div>
             </form>
           )}
         </div>

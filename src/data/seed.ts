@@ -863,6 +863,12 @@ export const SEED_SETTINGS: StoreSettings = {
   instagramUrl: 'https://www.instagram.com/',
   youtubeUrl: 'https://www.youtube.com/',
   whatsappUrl: 'https://wa.me/8801796759637',
+  socialLinks: [
+    { id: 'soc-fb', platform: 'facebook', label: 'Facebook', url: 'https://www.facebook.com/metrixlifestyle', active: true },
+    { id: 'soc-ig', platform: 'instagram', label: 'Instagram', url: 'https://www.instagram.com/', active: true },
+    { id: 'soc-yt', platform: 'youtube', label: 'YouTube', url: 'https://www.youtube.com/', active: true },
+    { id: 'soc-wa', platform: 'whatsapp', label: 'WhatsApp', url: 'https://wa.me/8801796759637', active: true },
+  ],
   dhakaDelivery: 70,
   outsideDelivery: 130,
   freeDeliveryMin: 3000,

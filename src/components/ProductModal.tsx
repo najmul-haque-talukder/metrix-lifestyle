@@ -329,7 +329,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                 className="flex-1 h-12 rounded-full bg-forest-900 hover:bg-forest-800 disabled:bg-canvas-300 text-gold-300 font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-all active:scale-95 shadow-sm"
               >
                 <ShoppingBag className="h-4 w-4" />
-                {product.stock === 0 ? 'স্টক শেষ' : 'ব্যাগে যোগ করুন'}
+                {product.stock === 0 ? 'স্টক শেষ' : 'কার্টে যোগ করুন'}
               </button>
             </div>
 

@@ -73,7 +73,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               </span>
             )}
           </div>
-          <span>{isEn ? 'Bag' : 'ব্যাগ'}</span>
+          <span>{isEn ? 'Cart' : 'কার্ট'}</span>
         </button>
 
         <button

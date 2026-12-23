@@ -159,7 +159,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             <ShoppingBag className="h-5 w-5 text-gold-400" />
             <h3 className="font-display text-xl font-bold">
               {step === 'cart'
-                ? `আপনার ব্যাগ (${toBnNumber(items.reduce((s, i) => s + i.qty, 0))})`
+                ? `আপনার কার্ট (${toBnNumber(items.reduce((s, i) => s + i.qty, 0))})`
                 : step === 'checkout'
                 ? 'অর্ডার সম্পন্ন করুন'
                 : 'অর্ডার সফল হয়েছে!'}
@@ -223,9 +223,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               <div className="h-16 w-16 rounded-full bg-canvas-100 text-forest-600/50 mx-auto flex items-center justify-center">
                 <ShoppingBag className="h-8 w-8" />
               </div>
-              <p className="font-display text-2xl font-bold text-forest-900">আপনার ব্যাগ খালি</p>
+              <p className="font-display text-2xl font-bold text-forest-900">আপনার কার্ট খালি</p>
               <p className="text-sm text-forest-600/80">
-                নিচে থেকেই এক বা একাধিক পোশাক সরাসরি ব্যাগে যোগ করুন।
+                নিচে থেকেই এক বা একাধিক পোশাক সরাসরি কার্টে যোগ করুন।
               </p>
 
               {/* Quick Add Single / Multiple Products Right From Empty Cart */}
@@ -332,7 +332,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   {confirmRemoveIdx === idx && (
                     <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-crimson-500/10 border border-crimson-500/30 text-xs">
                       <span className="text-crimson-700 font-bold">
-                        ব্যাগ থেকে মুছে ফেলবেন?
+                        কার্ট থেকে মুছে ফেলবেন?
                       </span>
                       <div className="flex items-center gap-1.5">
                         <button
@@ -394,7 +394,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   onClick={() => setShowQuickAdd((prev) => !prev)}
                   className="w-full py-2 px-3 rounded-xl bg-canvas-100 hover:bg-canvas-200 text-forest-900 font-display font-bold text-xs flex items-center justify-between transition-colors"
                 >
-                  <span>+ আরো পণ্য ব্যাগে যোগ করুন (এক বা একাধিক)</span>
+                  <span>+ আরো পণ্য কার্টে যোগ করুন (এক বা একাধিক)</span>
                   <span>{showQuickAdd ? '▲' : '▼'}</span>
                 </button>
                 {showQuickAdd && (

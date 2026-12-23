@@ -400,17 +400,18 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
             <button
               onClick={() => (currentUser ? onNavigate('account') : onOpenAuth())}
-              className="inline-flex items-center gap-1.5 hover:text-gold-300 transition-colors"
-            >
-              <User className="h-3.5 w-3.5" />
-              <span>{currentUser ? currentUser.name : t.utilLogin}</span>
-            </button>
-            <button
-              onClick={() => onNavigate('admin')}
               className="inline-flex items-center gap-1.5 text-gold-300 hover:text-gold-400 font-medium transition-colors"
             >
-              <ShieldCheck className="h-3.5 w-3.5" />
-              {t.utilAdmin}
+              {currentUser?.avatarUrl ? (
+                <img
+                  src={currentUser.avatarUrl}
+                  alt={currentUser.name}
+                  className="h-5 w-5 rounded-full object-cover border border-gold-300"
+                />
+              ) : (
+                <User className="h-3.5 w-3.5" />
+              )}
+              <span>{currentUser ? currentUser.name : t.utilLogin}</span>
             </button>
             <button
               onClick={onToggleLang}
@@ -702,16 +703,16 @@ export const Navbar: React.FC<NavbarProps> = ({
                 }}
                 className="flex-1 py-2.5 rounded-xl bg-gold-400 text-forest-950 font-display font-bold text-sm"
               >
-                {currentUser ? 'আমার অ্যাকাউন্ট' : 'লগইন'}
+                {currentUser ? 'আমার অ্যাকাউন্ট' : 'লগইন / সাইন ইন'}
               </button>
               <button
                 onClick={() => {
                   setMobileOpen(false);
-                  onNavigate('admin');
+                  onOpenTrackOrder();
                 }}
-                className="flex-1 py-2.5 rounded-xl bg-forest-900 text-gold-300 font-display font-bold text-sm"
+                className="flex-1 py-2.5 rounded-xl border border-forest-900/20 text-forest-900 font-display font-bold text-sm"
               >
-                অ্যাডমিন
+                অর্ডার ট্র্যাক
               </button>
             </div>
           </div>

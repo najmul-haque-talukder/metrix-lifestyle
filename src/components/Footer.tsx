@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { ArrowRight, Download, Facebook, Instagram, Mail, MapPin, Phone, Youtube, X } from 'lucide-react';
+import { ArrowRight, Download, Facebook, Instagram, Mail, MapPin, Phone, Youtube, X, Globe, MessageCircle } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
-import { CategorySlug, StoreSettings, ViewMode } from '../types';
+import { CategorySlug, SocialPlatform, StoreSettings, ViewMode } from '../types';
 import { Lang, TRANSLATIONS } from '../utils/i18n';
 import { toBnNumber } from '../utils/format';
 
@@ -77,40 +77,42 @@ export const Footer: React.FC<FooterProps> = ({
                   </button>
                 )}
               </div>
-              <div className="flex items-center gap-3 pt-2">
-                {settings.facebookUrl && (
-                  <a
-                    href={settings.facebookUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label="Facebook"
-                    className="h-9 w-9 rounded-full bg-white/10 hover:bg-gold-400 hover:text-forest-950 flex items-center justify-center transition-colors"
-                  >
-                    <Facebook className="h-4 w-4" />
-                  </a>
-                )}
-                {settings.instagramUrl && (
-                  <a
-                    href={settings.instagramUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label="Instagram"
-                    className="h-9 w-9 rounded-full bg-white/10 hover:bg-gold-400 hover:text-forest-950 flex items-center justify-center transition-colors"
-                  >
-                    <Instagram className="h-4 w-4" />
-                  </a>
-                )}
-                {settings.youtubeUrl && (
-                  <a
-                    href={settings.youtubeUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label="YouTube"
-                    className="h-9 w-9 rounded-full bg-white/10 hover:bg-gold-400 hover:text-forest-950 flex items-center justify-center transition-colors"
-                  >
-                    <Youtube className="h-4 w-4" />
-                  </a>
-                )}
+              <div className="flex items-center flex-wrap gap-2.5 pt-2">
+                {(() => {
+                  const list =
+                    settings.socialLinks && settings.socialLinks.length > 0
+                      ? settings.socialLinks
+                      : [
+                          { id: 'f-fb', platform: 'facebook' as SocialPlatform, label: 'Facebook', url: settings.facebookUrl, active: !!settings.facebookUrl },
+                          { id: 'f-ig', platform: 'instagram' as SocialPlatform, label: 'Instagram', url: settings.instagramUrl || '', active: !!settings.instagramUrl },
+                          { id: 'f-yt', platform: 'youtube' as SocialPlatform, label: 'YouTube', url: settings.youtubeUrl || '', active: !!settings.youtubeUrl },
+                          { id: 'f-wa', platform: 'whatsapp' as SocialPlatform, label: 'WhatsApp', url: settings.whatsappUrl || '', active: !!settings.whatsappUrl },
+                        ];
+                  return list
+                    .filter((s) => s.active && s.url)
+                    .map((s) => {
+                      const renderIcon = () => {
+                        if (s.platform === 'facebook') return <Facebook className="h-4 w-4" />;
+                        if (s.platform === 'instagram') return <Instagram className="h-4 w-4" />;
+                        if (s.platform === 'youtube') return <Youtube className="h-4 w-4" />;
+                        if (s.platform === 'whatsapp') return <MessageCircle className="h-4 w-4" />;
+                        return <Globe className="h-4 w-4" />;
+                      };
+                      return (
+                        <a
+                          key={s.id}
+                          href={s.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={s.label}
+                          title={s.label}
+                          className="h-9 w-9 rounded-full bg-white/10 hover:bg-gold-400 hover:text-forest-950 flex items-center justify-center transition-colors"
+                        >
+                          {renderIcon()}
+                        </a>
+                      );
+                    });
+                })()}
               </div>
             </div>
 

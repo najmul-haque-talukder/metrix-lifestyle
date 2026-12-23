@@ -387,7 +387,7 @@ export function App() {
     });
     setCartInitialStep(goDirectCheckout ? 'checkout' : 'cart');
     if (!goDirectCheckout) {
-      showToast(`✓ "${product.name}" ব্যাগে যোগ হয়েছে`);
+      showToast(`✓ "${product.name}" কার্টে যোগ হয়েছে`);
     }
     setCartOpen(true);
   };
@@ -581,7 +581,20 @@ export function App() {
           }}
           onDeleteUser={(userId) => {
             setUsers((prev) => prev.filter((u) => u.id !== userId));
-            showToast(lang === 'en' ? 'Customer removed!' : 'গ্রাহক মুছে ফেলা হয়েছে');
+            showToast(lang === 'en' ? 'Account removed!' : 'অ্যাকাউন্ট মুছে ফেলা হয়েছে');
+          }}
+          onAddUser={(newUser) => {
+            setUsers((prev) => [...prev, newUser]);
+            showToast(
+              lang === 'en'
+                ? `${newUser.name} added to team!`
+                : `"${newUser.name}" টিমে যুক্ত হয়েছে!`
+            );
+          }}
+          onUpdateUser={(updatedUser) => {
+            setUsers((prev) => prev.map((u) => (u.id === updatedUser.id ? updatedUser : u)));
+            if (currentUser?.id === updatedUser.id) setCurrentUser(updatedUser);
+            showToast(lang === 'en' ? 'Account updated!' : 'অ্যাকাউন্ট আপডেট হয়েছে');
           }}
           onAddDrop={(d) => {
             setDrops((prev) => [d, ...prev]);
@@ -741,9 +754,16 @@ export function App() {
       <AuthModal
         open={authOpen}
         users={users}
+        logoWhiteUrl={settings.logoWhiteUrl}
         onClose={() => setAuthOpen(false)}
         onLogin={handleLogin}
         onRegister={handleRegister}
+        onResetPassword={(userId, newPass) => {
+          setUsers((prev) =>
+            prev.map((u) => (u.id === userId ? { ...u, password: newPass } : u))
+          );
+          showToast(lang === 'en' ? 'Password reset successfully!' : 'পাসওয়ার্ড সফলভাবে রিসেট হয়েছে!');
+        }}
       />
 
       <SizeGuideModal

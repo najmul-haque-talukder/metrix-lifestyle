@@ -57,6 +57,8 @@ import {
   ProductSize,
   PromoPopupConfig,
   SizeChartRow,
+  SocialLink,
+  SocialPlatform,
   StoreSettings,
   StyleGuide,
   User,
@@ -99,6 +101,8 @@ interface AdminDashboardProps {
   onBulkMarkEmailsSent: (orderIds: string[]) => void;
   onDeleteOrder: (orderId: string) => void;
   onDeleteUser: (userId: string) => void;
+  onAddUser: (user: User) => void;
+  onUpdateUser: (user: User) => void;
   onAddDrop: (drop: DropEvent) => void;
   onDeleteDrop: (id: string) => void;
   onUpdateStyleGuides: (guides: StyleGuide[]) => void;
@@ -115,6 +119,7 @@ type AdminTab =
   | 'products'
   | 'orders'
   | 'customers'
+  | 'admins'
   | 'emails'
   | 'coupons'
   | 'slider'
@@ -155,6 +160,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onBulkMarkEmailsSent,
   onDeleteOrder,
   onDeleteUser,
+  onAddUser,
+  onUpdateUser,
   onAddDrop,
   onDeleteDrop,
   onUpdateStyleGuides,
@@ -182,6 +189,77 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [orderFilter, setOrderFilter] = useState<OrderStatus | 'all'>('all');
   const [orderMonthFilter, setOrderMonthFilter] = useState<string>('all');
   const [customerSearch, setCustomerSearch] = useState('');
+  // Lead filtering (default: 'day' as requested!)
+  const [leadPeriodFilter, setLeadPeriodFilter] = useState<'day' | 'week' | 'month' | 'year' | 'all'>('day');
+  const [leadProductFilter, setLeadProductFilter] = useState<string>('all');
+  const [selectedLead, setSelectedLead] = useState<User | null>(null);
+
+  // Multiple Admin & Staff Management state
+  const [newAdminName, setNewAdminName] = useState('');
+  const [newAdminEmail, setNewAdminEmail] = useState('');
+  const [newAdminPhone, setNewAdminPhone] = useState('');
+  const [newAdminPass, setNewAdminPass] = useState('');
+  const [newAdminRole, setNewAdminRole] = useState<'admin' | 'staff'>('staff');
+  const [newAdminPerms, setNewAdminPerms] = useState<string[]>(['orders', 'products']);
+  const [adminResetTarget, setAdminResetTarget] = useState<User | null>(null);
+  const [adminResetPass, setAdminResetPass] = useState('');
+  const [adminTeamMsg, setAdminTeamMsg] = useState<string | null>(null);
+
+  // Footer Social Media Management state
+  const [newSocialPlatform, setNewSocialPlatform] = useState<SocialPlatform>('tiktok');
+  const [newSocialLabel, setNewSocialLabel] = useState('');
+  const [newSocialUrl, setNewSocialUrl] = useState('');
+
+  const ALL_PERMISSIONS: { id: string; label: string; labelEn: string }[] = [
+    { id: 'products', label: 'পণ্য', labelEn: 'Products' },
+    { id: 'orders', label: 'অর্ডার', labelEn: 'Orders' },
+    { id: 'customers', label: 'গ্রাহক ও লিড', labelEn: 'Leads' },
+    { id: 'emails', label: 'ইমেইল সেন্টার', labelEn: 'Emails' },
+    { id: 'content', label: 'স্লাইডার ও কন্টেন্ট', labelEn: 'Content' },
+    { id: 'settings', label: 'স্টোর সেটিংস', labelEn: 'Settings' },
+  ];
+
+  const handleAddAdminAccount = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newAdminName.trim() || !newAdminEmail.trim() || newAdminPass.length < 6) {
+      setAdminTeamMsg(
+        isEn
+          ? 'Please enter name, email, and password (min 6 chars).'
+          : 'নাম, ইমেইল ও কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড দিন।'
+      );
+      return;
+    }
+    if (users.some((u) => u.email.toLowerCase() === newAdminEmail.trim().toLowerCase())) {
+      setAdminTeamMsg(
+        isEn ? 'An account with this email already exists.' : 'এই ইমেইল দিয়ে ইতিমধ্যেই অ্যাকাউন্ট আছে।'
+      );
+      return;
+    }
+    const created: User = {
+      id: `usr-adm-${Date.now().toString().slice(-4)}`,
+      name: newAdminName.trim(),
+      email: newAdminEmail.trim().toLowerCase(),
+      phone: newAdminPhone.trim(),
+      password: newAdminPass,
+      city: 'ঢাকা',
+      address: '',
+      role: newAdminRole,
+      active: true,
+      permissions:
+        newAdminRole === 'admin' ? ALL_PERMISSIONS.map((p) => p.id) : newAdminPerms,
+      devices: [],
+      createdAt: new Date().toISOString().slice(0, 10),
+    };
+    onAddUser(created);
+    setNewAdminName('');
+    setNewAdminEmail('');
+    setNewAdminPhone('');
+    setNewAdminPass('');
+    setAdminTeamMsg(
+      isEn ? `✓ ${created.name} added as ${created.role}!` : `✓ "${created.name}" যুক্ত হয়েছে!`
+    );
+    setTimeout(() => setAdminTeamMsg(null), 3000);
+  };
 
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [productModalOpen, setProductModalOpen] = useState(false);
@@ -847,7 +925,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="metrixjerseys@gmail.com"
+                placeholder="Enter your email"
                 className="w-full h-11 px-4 rounded-xl border border-canvas-300 text-sm focus:outline-none focus:border-forest-900"
               />
             </div>
@@ -944,7 +1022,49 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     .filter((u) => u.role === 'customer')
     .filter((u) => {
       const q = customerSearch.trim().toLowerCase();
-      return !q || u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q) || u.phone.includes(q);
+      const textMatch =
+        !q ||
+        u.name.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        u.phone.includes(q);
+      if (!textMatch) return false;
+
+      const custOrders = orders.filter(
+        (o) =>
+          o.userId === u.id || o.phone.replace(/\D/g, '') === u.phone.replace(/\D/g, '')
+      );
+
+      // Product filter
+      if (leadProductFilter !== 'all') {
+        const bought = custOrders.some((o) =>
+          o.items.some((it) => it.productId === leadProductFilter)
+        );
+        if (!bought) return false;
+      }
+
+      // Period filter (default: 'day' / আজকের)
+      if (leadPeriodFilter !== 'all') {
+        const now = new Date();
+        const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const refDates = [u.createdAt, ...custOrders.map((o) => o.createdAt)].filter(Boolean);
+        const matchesPeriod = refDates.some((dStr) => {
+          const ts = new Date(dStr).getTime();
+          if (Number.isNaN(ts)) return false;
+          if (leadPeriodFilter === 'day') return ts >= todayStart;
+          if (leadPeriodFilter === 'week') return ts >= now.getTime() - 7 * 86400000;
+          if (leadPeriodFilter === 'month') {
+            const d = new Date(ts);
+            return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+          }
+          if (leadPeriodFilter === 'year') {
+            return new Date(ts).getFullYear() === now.getFullYear();
+          }
+          return true;
+        });
+        if (!matchesPeriod) return false;
+      }
+
+      return true;
     });
 
   const categoryRevenue = Object.entries(
@@ -962,6 +1082,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'products', label: isEn ? 'Products' : 'পণ্যসমূহ', icon: Package, badge: products.length },
     { id: 'orders', label: isEn ? 'Orders' : 'অর্ডারসমূহ', icon: ShoppingCart, badge: orders.length },
     { id: 'customers', label: isEn ? 'Customers' : 'গ্রাহকসমূহ', icon: Users, badge: stats.customerCount },
+    {
+      id: 'admins',
+      label: isEn ? 'Admins & Team' : 'অ্যাডমিন ও টিম',
+      icon: Lock,
+      badge: users.filter((u) => u.role === 'admin' || u.role === 'staff').length,
+    },
     { id: 'emails', label: isEn ? 'Email Center' : 'ইমেইল সেন্টার', icon: Mail },
     { id: 'coupons', label: isEn ? 'Coupons & Offers' : 'কুপন ও অফার', icon: Tag, badge: settings.coupons.length },
     { id: 'slider', label: isEn ? 'Hero Slider' : 'হিরো স্লাইডার', icon: ImageIcon, badge: heroSlides.length },
@@ -1696,27 +1822,99 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {/* ===================== CUSTOMERS ===================== */}
         {tab === 'customers' && (
           <div className="space-y-5 animate-hero-up">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div>
                 <h1 className="font-display text-3xl font-bold text-forest-900">
-                  {isEn ? 'Customers Directory' : 'গ্রাহক তালিকা'}
+                  {isEn ? 'Leads & Customers Directory' : 'গ্রাহক ও লিড তালিকা'}
                 </h1>
                 <p className="text-sm text-forest-600">
-                  {isEn ? 'Registered shoppers and lifetime spend' : 'নিবন্ধিত সকল কাস্টমার এবং তাদের মোট অর্ডার ও খরচের হিসাব'}
+                  {isEn
+                    ? 'Click any lead to view full profile, devices & order history'
+                    : 'যেকোনো লিডে ক্লিক করে সম্পূর্ণ তথ্য, ঠিকানা ও অর্ডার ইতিহাস দেখুন'}
                 </p>
               </div>
-              <div className="relative w-full sm:w-64">
-                <Search className="h-4 w-4 text-forest-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  value={customerSearch}
-                  onChange={(e) => setCustomerSearch(e.target.value)}
-                  placeholder={isEn ? 'Search customer...' : 'গ্রাহক খুঁজুন...'}
-                  className="w-full h-10 pl-10 pr-4 rounded-full bg-white border border-canvas-300 text-sm focus:outline-none focus:border-forest-900"
-                />
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={leadProductFilter}
+                  onChange={(e) => setLeadProductFilter(e.target.value)}
+                  className="h-10 px-3 rounded-full bg-white border border-canvas-300 text-xs font-bold text-forest-900 focus:outline-none focus:border-forest-900"
+                >
+                  <option value="all">{isEn ? 'All Products' : 'সব পণ্য'}</option>
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+                <div className="relative w-full sm:w-56">
+                  <Search className="h-4 w-4 text-forest-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    value={customerSearch}
+                    onChange={(e) => setCustomerSearch(e.target.value)}
+                    placeholder={isEn ? 'Search lead...' : 'লিড খুঁজুন...'}
+                    className="w-full h-10 pl-10 pr-4 rounded-full bg-white border border-canvas-300 text-sm focus:outline-none focus:border-forest-900"
+                  />
+                </div>
               </div>
             </div>
 
+            {/* Period Filter Bar (Default: Day!) */}
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-white rounded-2xl border border-canvas-200 p-3 shadow-sm">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {(
+                  [
+                    { id: 'day', label: isEn ? 'Today (Day)' : 'আজ (দিন)' },
+                    { id: 'week', label: isEn ? 'This Week' : 'সপ্তাহ' },
+                    { id: 'month', label: isEn ? 'This Month' : 'মাস' },
+                    { id: 'year', label: isEn ? 'This Year' : 'বছর' },
+                    { id: 'all', label: isEn ? 'All Time' : 'সব' },
+                  ] as const
+                ).map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setLeadPeriodFilter(p.id)}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-display font-bold transition-colors ${
+                      leadPeriodFilter === p.id
+                        ? 'bg-forest-900 text-gold-300'
+                        : 'bg-canvas-100 text-forest-700 hover:bg-canvas-200'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+              <span className="text-xs font-bold text-forest-700 px-2">
+                {isEn
+                  ? `${filteredCustomers.length} lead(s) found`
+                  : `মোট ${toBnNumber(filteredCustomers.length)} জন লিড`}
+              </span>
+            </div>
+
             <div className="bg-white rounded-2xl border border-canvas-200 shadow-card overflow-x-auto">
+              {filteredCustomers.length === 0 ? (
+                <div className="py-12 px-4 text-center space-y-2">
+                  <p className="font-display font-bold text-lg text-forest-900">
+                    {isEn ? 'No leads match this filter' : 'এই ফিল্টারে কোনো লিড পাওয়া যায়নি'}
+                  </p>
+                  <p className="text-xs text-forest-600">
+                    {isEn
+                      ? 'Default filter is Today (Day). Switch to Week / Month / All to see older leads.'
+                      : 'ডিফল্ট ফিল্টার "আজ (দিন)" চালু আছে। পুরোনো লিড দেখতে সপ্তাহ/মাস/সব সিলেক্ট করুন।'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLeadPeriodFilter('all');
+                      setLeadProductFilter('all');
+                      setCustomerSearch('');
+                    }}
+                    className="mt-2 px-4 py-2 rounded-full bg-gold-400 text-forest-950 font-display font-bold text-xs"
+                  >
+                    {isEn ? 'Show All Leads' : 'সব লিড দেখুন'}
+                  </button>
+                </div>
+              ) : (
               <table className="w-full text-sm text-left min-w-[680px]">
                 <thead className="bg-canvas-100 text-xs font-display font-bold text-forest-900 border-b border-canvas-200">
                   <tr>
@@ -1739,7 +1937,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       .filter((o) => o.status !== 'cancelled')
                       .reduce((s, o) => s + o.total, 0);
                     return (
-                      <tr key={customer.id} className="hover:bg-canvas-50">
+                      <tr
+                        key={customer.id}
+                        onClick={() => setSelectedLead(customer)}
+                        className="hover:bg-canvas-50 cursor-pointer transition-colors"
+                      >
                         <td className="py-3 px-4 flex items-center gap-3">
                           <div className="h-9 w-9 rounded-full bg-forest-900 text-gold-300 font-display font-bold flex items-center justify-center shrink-0">
                             {customer.name.slice(0, 1)}
@@ -1758,9 +1960,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           {isEn ? custOrders.length : toBnNumber(custOrders.length)}
                         </td>
                         <td className="py-3 px-4 font-display font-bold text-crimson-600">
-                          {formatTaka(totalSpent)}
+                          {formatTaka(totalSpent, lang)}
                         </td>
-                        <td className="py-3 px-4 text-right">
+                        <td
+                          className="py-3 px-4 text-right space-x-1 whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            onClick={() => setSelectedLead(customer)}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-canvas-100 hover:bg-forest-900 hover:text-gold-300 transition-colors"
+                            title={isEn ? 'View Lead Details' : 'বিস্তারিত দেখুন'}
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                          </button>
                           <button
                             onClick={() =>
                               requestDelete(customer.name, () => onDeleteUser(customer.id))
@@ -1775,6 +1987,263 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   })}
                 </tbody>
               </table>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ===================== MULTIPLE ADMINS & TEAM SETTINGS ===================== */}
+        {tab === 'admins' && (
+          <div className="space-y-6 animate-hero-up">
+            <div>
+              <h1 className="font-display text-3xl font-bold text-forest-900">
+                {isEn ? 'Multiple Admin & Staff Settings' : 'মাল্টিপল অ্যাডমিন ও টিম সেটিংস'}
+              </h1>
+              <p className="text-sm text-forest-600">
+                {isEn
+                  ? 'Add multiple admins/staff, control module permissions, block access & reset passwords'
+                  : 'একাধিক অ্যাডমিন বা স্টাফ যোগ করুন, পারমিশন দিন, অ্যাক্সেস চালু/বন্ধ ও পাসওয়ার্ড রিসেট করুন'}
+              </p>
+            </div>
+
+            {/* Add New Admin / Staff Form */}
+            <form
+              onSubmit={handleAddAdminAccount}
+              className="bg-white rounded-2xl border border-canvas-200 shadow-card p-5 space-y-4"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-display font-bold text-lg text-forest-900">
+                  {isEn ? 'Add New Admin / Staff' : 'নতুন অ্যাডমিন / স্টাফ যোগ করুন'}
+                </h3>
+                {adminTeamMsg && (
+                  <span className="text-xs font-bold text-emerald-700">{adminTeamMsg}</span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                <input
+                  required
+                  value={newAdminName}
+                  onChange={(e) => setNewAdminName(e.target.value)}
+                  placeholder={isEn ? 'Full Name *' : 'পূর্ণ নাম *'}
+                  className="h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                />
+                <input
+                  type="email"
+                  required
+                  value={newAdminEmail}
+                  onChange={(e) => setNewAdminEmail(e.target.value)}
+                  placeholder="Enter email *"
+                  className="h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                />
+                <input
+                  value={newAdminPhone}
+                  onChange={(e) => setNewAdminPhone(e.target.value)}
+                  placeholder={isEn ? 'Phone' : 'মোবাইল নম্বর'}
+                  className="h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                />
+                <input
+                  type="password"
+                  required
+                  value={newAdminPass}
+                  onChange={(e) => setNewAdminPass(e.target.value)}
+                  placeholder={isEn ? 'Password (min 6) *' : 'পাসওয়ার্ড (৬+ অক্ষর) *'}
+                  className="h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                />
+                <select
+                  value={newAdminRole}
+                  onChange={(e) => setNewAdminRole(e.target.value as 'admin' | 'staff')}
+                  className="h-10 px-3 rounded-xl border border-canvas-300 text-sm font-bold"
+                >
+                  <option value="admin">{isEn ? 'Full Admin' : 'ফুল অ্যাডমিন'}</option>
+                  <option value="staff">{isEn ? 'Staff (Limited)' : 'স্টাফ (সীমিত)'}</option>
+                </select>
+              </div>
+
+              {newAdminRole === 'staff' && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold text-forest-700 mr-1">
+                    {isEn ? 'Access:' : 'পারমিশন:'}
+                  </span>
+                  {ALL_PERMISSIONS.map((perm) => {
+                    const checked = newAdminPerms.includes(perm.id);
+                    return (
+                      <button
+                        key={perm.id}
+                        type="button"
+                        onClick={() =>
+                          setNewAdminPerms((prev) =>
+                            checked ? prev.filter((x) => x !== perm.id) : [...prev, perm.id]
+                          )
+                        }
+                        className={`px-3 py-1 rounded-full text-xs font-bold border transition-colors ${
+                          checked
+                            ? 'bg-forest-900 border-forest-900 text-gold-300'
+                            : 'bg-canvas-100 border-canvas-300 text-forest-700'
+                        }`}
+                      >
+                        {checked ? '✓ ' : ''}
+                        {isEn ? perm.labelEn : perm.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="px-6 py-2.5 rounded-full bg-forest-900 hover:bg-crimson-500 text-gold-300 hover:text-white font-display font-bold text-sm transition-colors"
+              >
+                + {isEn ? 'Create Account' : 'অ্যাডমিন / স্টাফ যুক্ত করুন'}
+              </button>
+            </form>
+
+            {/* Existing Admins & Staff List */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {users
+                .filter((u) => u.role === 'admin' || u.role === 'staff')
+                .map((member) => {
+                  const totalAdmins = users.filter((u) => u.role === 'admin').length;
+                  const canDelete = !(member.role === 'admin' && totalAdmins <= 1);
+                  const memberPerms = member.permissions || ALL_PERMISSIONS.map((p) => p.id);
+                  return (
+                    <div
+                      key={member.id}
+                      className="bg-white rounded-2xl border border-canvas-200 shadow-card p-5 space-y-4"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="h-11 w-11 rounded-xl bg-forest-900 text-gold-300 font-display font-bold text-lg flex items-center justify-center shrink-0">
+                            {member.name.slice(0, 1)}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-display font-bold text-lg text-forest-900 truncate">
+                              {member.name}
+                            </p>
+                            <p className="text-xs text-forest-600 truncate">{member.email}</p>
+                            {member.phone && (
+                              <p className="text-[11px] text-forest-600/80">{member.phone}</p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                              member.role === 'admin'
+                                ? 'bg-gold-400/25 text-gold-600 border border-gold-400/40'
+                                : 'bg-blue-50 text-blue-700 border border-blue-200'
+                            }`}
+                          >
+                            {member.role}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateUser({ ...member, active: member.active === false })
+                            }
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                              member.active !== false
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-crimson-500/10 text-crimson-600 border border-crimson-500/30'
+                            }`}
+                          >
+                            {member.active !== false
+                              ? isEn
+                                ? 'Active'
+                                : 'সক্রিয়'
+                              : isEn
+                              ? 'Blocked'
+                              : 'ব্লকড'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Role & Permissions Controls */}
+                      <div className="space-y-2 pt-2 border-t border-canvas-100">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-bold text-forest-700">
+                            {isEn ? 'Role:' : 'পদবী:'}
+                          </span>
+                          <select
+                            value={member.role}
+                            onChange={(e) =>
+                              onUpdateUser({
+                                ...member,
+                                role: e.target.value as 'admin' | 'staff',
+                              })
+                            }
+                            className="h-8 px-2.5 rounded-lg border border-canvas-300 text-xs font-bold bg-white"
+                          >
+                            <option value="admin">{isEn ? 'Full Admin' : 'ফুল অ্যাডমিন'}</option>
+                            <option value="staff">{isEn ? 'Staff' : 'স্টাফ'}</option>
+                          </select>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5">
+                          {ALL_PERMISSIONS.map((perm) => {
+                            const has = member.role === 'admin' || memberPerms.includes(perm.id);
+                            return (
+                              <button
+                                key={perm.id}
+                                type="button"
+                                disabled={member.role === 'admin'}
+                                onClick={() => {
+                                  const next = has
+                                    ? memberPerms.filter((x) => x !== perm.id)
+                                    : [...memberPerms, perm.id];
+                                  onUpdateUser({ ...member, permissions: next });
+                                }}
+                                className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                                  has
+                                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                    : 'bg-canvas-100 border-canvas-200 text-forest-600/70'
+                                }`}
+                              >
+                                {has ? '✓ ' : ''}
+                                {isEn ? perm.labelEn : perm.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-canvas-100">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAdminResetTarget(member);
+                            setAdminResetPass('');
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-canvas-100 hover:bg-forest-900 hover:text-gold-300 text-xs font-bold transition-colors"
+                        >
+                          <Lock className="h-3.5 w-3.5" />
+                          {isEn ? 'Reset Password' : 'পাসওয়ার্ড পরিবর্তন'}
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={!canDelete}
+                          onClick={() =>
+                            requestDelete(member.name, () => onDeleteUser(member.id))
+                          }
+                          title={
+                            canDelete
+                              ? isEn
+                                ? 'Delete Account'
+                                : 'অ্যাকাউন্ট মুছুন'
+                              : isEn
+                              ? 'Cannot delete the last admin'
+                              : 'শেষ অ্যাডমিন মুছা যাবে না'
+                          }
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-canvas-100 hover:bg-crimson-500 hover:text-white disabled:opacity-30 transition-colors"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
             </div>
           </div>
         )}
@@ -1822,7 +2291,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     onChange={(e) =>
                       setSettingsDraft({ ...settingsDraft, emailSenderAddress: e.target.value })
                     }
-                    placeholder="metrixjerseys@gmail.com"
+                    placeholder="Enter your email"
                     className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
                   />
                 </div>
@@ -1836,7 +2305,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     onChange={(e) =>
                       setSettingsDraft({ ...settingsDraft, emailReplyTo: e.target.value })
                     }
-                    placeholder="metrixjerseys@gmail.com"
+                    placeholder="Enter your email"
                     className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
                   />
                 </div>
@@ -3353,6 +3822,127 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               </div>
 
+              {/* Dynamic Footer Social Media Manager */}
+              <div className="pt-4 border-t border-canvas-200 space-y-3">
+                <h3 className="font-display font-bold text-base text-forest-900">
+                  {isEn ? 'Footer Social Media Links Manager' : 'ফুটার সোশ্যাল মিডিয়া লিংক ম্যানেজমেন্ট'}
+                </h3>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                  <select
+                    value={newSocialPlatform}
+                    onChange={(e) => setNewSocialPlatform(e.target.value as SocialPlatform)}
+                    className="h-10 px-3 rounded-xl border border-canvas-300 text-xs font-bold bg-white"
+                  >
+                    <option value="facebook">Facebook</option>
+                    <option value="instagram">Instagram</option>
+                    <option value="youtube">YouTube</option>
+                    <option value="whatsapp">WhatsApp</option>
+                    <option value="tiktok">TikTok</option>
+                    <option value="linkedin">LinkedIn</option>
+                    <option value="twitter">X / Twitter</option>
+                    <option value="website">Website</option>
+                  </select>
+                  <input
+                    value={newSocialLabel}
+                    onChange={(e) => setNewSocialLabel(e.target.value)}
+                    placeholder={isEn ? 'Label (e.g. TikTok)' : 'নাম (যেমন: TikTok)'}
+                    className="h-10 px-3 rounded-xl border border-canvas-300 text-xs"
+                  />
+                  <input
+                    value={newSocialUrl}
+                    onChange={(e) => setNewSocialUrl(e.target.value)}
+                    placeholder="https://..."
+                    className="h-10 px-3 rounded-xl border border-canvas-300 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newSocialUrl.trim()) return;
+                      const current: SocialLink[] = settingsDraft.socialLinks || [];
+                      const item: SocialLink = {
+                        id: `soc-${Date.now().toString().slice(-4)}`,
+                        platform: newSocialPlatform,
+                        label: newSocialLabel.trim() || newSocialPlatform.toUpperCase(),
+                        url: newSocialUrl.trim(),
+                        active: true,
+                      };
+                      const next = [...current, item];
+                      setSettingsDraft({ ...settingsDraft, socialLinks: next });
+                      onUpdateSettings({ ...settingsDraft, socialLinks: next, coupons: settings.coupons });
+                      setNewSocialLabel('');
+                      setNewSocialUrl('');
+                    }}
+                    className="h-10 rounded-xl bg-forest-900 hover:bg-crimson-500 text-gold-300 hover:text-white font-display font-bold text-xs transition-colors"
+                  >
+                    + {isEn ? 'Add Link' : 'লিংক যোগ করুন'}
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  {(settingsDraft.socialLinks || []).map((soc) => (
+                    <div
+                      key={soc.id}
+                      className="flex flex-wrap items-center gap-2 p-2.5 rounded-xl bg-canvas-50 border border-canvas-200"
+                    >
+                      <span className="px-2.5 py-0.5 rounded-full bg-forest-900 text-gold-300 text-[10px] font-bold uppercase">
+                        {soc.platform}
+                      </span>
+                      <input
+                        value={soc.label}
+                        onChange={(e) => {
+                          const next = (settingsDraft.socialLinks || []).map((x) =>
+                            x.id === soc.id ? { ...x, label: e.target.value } : x
+                          );
+                          setSettingsDraft({ ...settingsDraft, socialLinks: next });
+                        }}
+                        className="w-28 h-8 px-2 rounded-lg border border-canvas-300 text-xs font-bold bg-white"
+                      />
+                      <input
+                        value={soc.url}
+                        onChange={(e) => {
+                          const next = (settingsDraft.socialLinks || []).map((x) =>
+                            x.id === soc.id ? { ...x, url: e.target.value } : x
+                          );
+                          setSettingsDraft({ ...settingsDraft, socialLinks: next });
+                        }}
+                        className="flex-1 min-w-[160px] h-8 px-2 rounded-lg border border-canvas-300 text-xs bg-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = (settingsDraft.socialLinks || []).map((x) =>
+                            x.id === soc.id ? { ...x, active: !x.active } : x
+                          );
+                          setSettingsDraft({ ...settingsDraft, socialLinks: next });
+                          onUpdateSettings({ ...settingsDraft, socialLinks: next, coupons: settings.coupons });
+                        }}
+                        className={`px-3 py-1 rounded-full text-[10px] font-bold ${
+                          soc.active
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-canvas-200 text-forest-600'
+                        }`}
+                      >
+                        {soc.active ? (isEn ? 'Shown' : 'চালু') : isEn ? 'Hidden' : 'বন্ধ'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          requestDelete(soc.label, () => {
+                            const next = (settingsDraft.socialLinks || []).filter((x) => x.id !== soc.id);
+                            setSettingsDraft({ ...settingsDraft, socialLinks: next });
+                            onUpdateSettings({ ...settingsDraft, socialLinks: next, coupons: settings.coupons });
+                          })
+                        }
+                        className="h-8 w-8 rounded-lg hover:bg-crimson-500/10 text-crimson-600 flex items-center justify-center"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
               {/* Brand Logos & Favicon Control (Auto WebP Upload!) */}
               <div className="pt-4 border-t border-canvas-200 space-y-3">
                 <div className="flex items-center justify-between">
@@ -4108,6 +4698,203 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         );
       })()}
+
+      {/* ===================== LEAD FULL PROFILE MODAL ===================== */}
+      {selectedLead && (() => {
+        const leadOrders = orders.filter(
+          (o) =>
+            o.userId === selectedLead.id ||
+            o.phone.replace(/\D/g, '') === selectedLead.phone.replace(/\D/g, '')
+        );
+        const totalSpent = leadOrders
+          .filter((o) => o.status !== 'cancelled')
+          .reduce((s, o) => s + o.total, 0);
+        return (
+          <div
+            className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-forest-950/75 backdrop-blur-sm animate-fade-in"
+            onClick={() => setSelectedLead(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-2xl bg-white rounded-[26px] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
+            >
+              <div className="px-6 py-4 bg-forest-900 text-white flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-3">
+                  <div className="h-10 w-10 rounded-full bg-gold-400 text-forest-950 font-display font-bold text-lg flex items-center justify-center">
+                    {selectedLead.name.slice(0, 1)}
+                  </div>
+                  <div>
+                    <h3 className="font-display text-xl font-bold">{selectedLead.name}</h3>
+                    <p className="text-[11px] text-gold-300">
+                      {isEn ? 'Lead Profile · Joined' : 'লিড প্রোফাইল · যোগ দিয়েছেন'} {selectedLead.createdAt}
+                    </p>
+                  </div>
+                </div>
+                <button onClick={() => setSelectedLead(null)}>
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="p-6 overflow-y-auto space-y-5 text-sm">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="bg-canvas-100 rounded-xl p-3.5 space-y-1">
+                    <p className="text-[11px] font-bold text-forest-600">
+                      {isEn ? 'Contact Info' : 'যোগাযোগের তথ্য'}
+                    </p>
+                    <p className="font-medium text-forest-900">{selectedLead.email}</p>
+                    <p className="text-forest-800">{selectedLead.phone}</p>
+                  </div>
+                  <div className="bg-canvas-100 rounded-xl p-3.5 space-y-1">
+                    <p className="text-[11px] font-bold text-forest-600">
+                      {isEn ? 'Delivery Address' : 'ডেলিভারি ঠিকানা'}
+                    </p>
+                    <p className="text-forest-900">
+                      {selectedLead.address || (isEn ? 'Not provided' : 'দেওয়া হয়নি')}
+                    </p>
+                    <p className="text-xs text-forest-600">{selectedLead.city}</p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-xl border border-canvas-200 p-3.5 text-center">
+                    <p className="text-[11px] text-forest-600">{isEn ? 'Total Orders' : 'মোট অর্ডার'}</p>
+                    <p className="font-display text-2xl font-bold text-forest-900">
+                      {isEn ? leadOrders.length : toBnNumber(leadOrders.length)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-canvas-200 p-3.5 text-center">
+                    <p className="text-[11px] text-forest-600">{isEn ? 'Lifetime Spend' : 'মোট খরচ'}</p>
+                    <p className="font-display text-2xl font-bold text-crimson-600">
+                      {formatTaka(totalSpent, lang)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  <h4 className="font-display font-bold text-base text-forest-900">
+                    {isEn ? 'Order History' : 'অর্ডারের ইতিহাস'}
+                  </h4>
+                  {leadOrders.length === 0 ? (
+                    <p className="text-xs text-forest-600 bg-canvas-50 rounded-xl p-4">
+                      {isEn ? 'No orders placed yet.' : 'এখনও কোনো অর্ডার করেননি।'}
+                    </p>
+                  ) : (
+                    leadOrders.map((o) => (
+                      <div
+                        key={o.id}
+                        className="rounded-xl border border-canvas-200 p-3.5 space-y-2 bg-canvas-50"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-forest-900">#{o.id}</span>
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${ORDER_STATUS_META[o.status].badgeClass}`}
+                          >
+                            {getOrderStatusLabel(o.status, lang)}
+                          </span>
+                          <span className="font-display font-bold text-crimson-600">
+                            {formatTaka(o.total, lang)}
+                          </span>
+                        </div>
+                        <div className="text-xs text-forest-700 space-y-0.5">
+                          {o.items.map((it, idx) => (
+                            <p key={idx}>
+                              • {it.name} ({it.size}, {it.color}) × {it.qty}
+                            </p>
+                          ))}
+                        </div>
+                        <p className="text-[10px] text-forest-600">
+                          {o.createdAt?.slice(0, 10)} · {o.paymentMethod.toUpperCase()}
+                        </p>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {selectedLead.devices && selectedLead.devices.length > 0 && (
+                  <div className="space-y-2">
+                    <h4 className="font-display font-bold text-base text-forest-900">
+                      {isEn ? 'Login Devices' : 'লগইন ডিভাইসসমূহ'}
+                    </h4>
+                    {selectedLead.devices.map((d) => (
+                      <div
+                        key={d.id}
+                        className="flex items-center justify-between text-xs bg-canvas-100 rounded-xl px-3.5 py-2.5"
+                      >
+                        <span className="font-medium text-forest-900">{d.device}</span>
+                        <span className="text-forest-600">
+                          {d.location} · {d.lastActive}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ===================== ADMIN/STAFF PASSWORD RESET MODAL ===================== */}
+      {adminResetTarget && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-forest-950/75 backdrop-blur-sm animate-fade-in"
+          onClick={() => setAdminResetTarget(null)}
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (adminResetPass.length < 6) return;
+              onUpdateUser({ ...adminResetTarget, password: adminResetPass });
+              setAdminResetTarget(null);
+              setAdminResetPass('');
+              setAdminTeamMsg(
+                isEn ? '✓ Password updated!' : '✓ পাসওয়ার্ড আপডেট হয়েছে!'
+              );
+              setTimeout(() => setAdminTeamMsg(null), 2500);
+            }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-white rounded-[24px] shadow-2xl overflow-hidden"
+          >
+            <div className="px-6 py-4 bg-forest-900 text-white flex items-center justify-between">
+              <h3 className="font-display text-lg font-bold">
+                {isEn ? 'Reset Password' : 'পাসওয়ার্ড পরিবর্তন'}
+              </h3>
+              <button type="button" onClick={() => setAdminResetTarget(null)}>
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <p className="text-xs text-forest-700">
+                <strong>{adminResetTarget.name}</strong> ({adminResetTarget.email})
+              </p>
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={adminResetPass}
+                onChange={(e) => setAdminResetPass(e.target.value)}
+                placeholder={isEn ? 'New password (min 6 chars)' : 'নতুন পাসওয়ার্ড (৬+ অক্ষর)'}
+                className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAdminResetTarget(null)}
+                  className="px-4 py-2 rounded-full border border-canvas-300 text-xs font-bold"
+                >
+                  {isEn ? 'Cancel' : 'বাতিল'}
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-full bg-crimson-500 hover:bg-crimson-600 text-white text-xs font-bold"
+                >
+                  {isEn ? 'Update Password' : 'আপডেট করুন'}
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* ===================== 2-STEP DELETE CONFIRMATION MODAL ===================== */}
       {pendingDelete && (
