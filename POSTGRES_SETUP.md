@@ -10,19 +10,33 @@ psql -d metrix_lifestyle -f database/seed.sql
 ```
 > পুরনো ডাটাবেস থাকলে `schema.sql` পুনরায় রান করলেও কোনো ডেটা হারাবে না—সব নতুন কলাম ও ইনডেক্স `IF NOT EXISTS` দিয়ে নিরাপদে যোগ হবে।
 
-## ২. API সার্ভার চালু করুন
+## ২. API সার্ভার ও প্রথম অ্যাডমিন চালু করুন
 ```bash
 cd server
 cp .env.example .env
-# .env ফাইলে আপনার আসল DATABASE_URL ও JWT_SECRET দিন:
+# .env ফাইলে অবশ্যই দিন:
+# NODE_ENV=production
 # DATABASE_URL=postgresql://postgres:password@localhost:5432/metrix_lifestyle
-# JWT_SECRET=your_long_random_secret
+# JWT_SECRET=<কমপক্ষে ৩২ অক্ষরের র‍্যান্ডম স্ট্রিং>
+# CORS_ORIGIN=https://your-domain.com
+# BULKSMSBD_API_KEY=<লাইভ SMS OTP API key>
+# BULKSMSBD_SENDER_ID=<approved sender ID>
+# GOOGLE_CLIENT_ID=<Google OAuth Client ID>
+# ADMIN_EMAIL=... এবং ADMIN_PASSWORD=... (কমপক্ষে ১০ অক্ষর)
 npm install
-npm run dev
+npm run create-admin
+npm start
 ```
 
 সার্ভার চালু হলে টেস্ট করুন:
-`http://localhost:5000/api/health` → `{ "ok": true, "database": "postgresql" }`
+`http://localhost:5000/api/health` → `{ "ok": true, "database": "postgresql", "mode": "production", "smsConfigured": true }`
+
+## নিরাপত্তা ফিচারসমূহ (Production Hardened)
+- **JWT + bcrypt (cost 12)**: সব অ্যাডমিন/স্টাফ ও মিউটেটিং এন্ডপয়েন্ট `requireAuth` + `requireAdmin` / `requireSuperAdmin` দিয়ে লক করা।
+- **Strict Production Startup**: `NODE_ENV=production`-এ `JWT_SECRET` না থাকলে বা দুর্বল হলে সার্ভার স্টার্ট হবে না।
+- **Rate Limiting & Security Headers**: `/api/auth/*` IP-ভিত্তিক রেট লিমিটেড এবং `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy` চালু।
+- **Real SMS OTP (BulkSMSBD)**: প্রোডাকশনে কোনো ডেমো OTP রিটার্ন করে না—সরাসরি SMS গেটওয়ের মাধ্যমে OTP পাঠায় এবং `SHA-256` হ্যাশ ও ৫ মিনিটের TTL দিয়ে যাচাই করে।
+- **Server-side Google ID Token Verification**: Google টোকেন `oauth2.googleapis.com/tokeninfo` দিয়ে যাচাই ও `aud` চেক করে।
 
 ## ৩. অন্তর্ভুক্ত টেবিলসমূহ (মোট ১৩টি টেবিল — `database/schema.sql`)
 - `users` — গ্রাহক, স্টাফ ও অ্যাডমিন অ্যাকাউন্ট (`customer`/`staff`/`admin`, `bcrypt`, `permissions`, `devices`, `avatar_url`, `phone_verified`, `email_verified`, ডুপ্লিকেট-প্রুফ ইউনিক ইনডেক্স)

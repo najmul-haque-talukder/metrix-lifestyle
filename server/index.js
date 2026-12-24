@@ -10,9 +10,68 @@ dotenv.config();
 
 const { Pool } = pg;
 const app = express();
-const PORT = process.env.PORT || 5000;
-const JWT_SECRET = process.env.JWT_SECRET || 'dev_only_replace_in_production';
+const PORT = Number(process.env.PORT || 5000);
+const IS_PROD = process.env.NODE_ENV === 'production';
 const OTP_TTL_MINUTES = 5;
+
+if (IS_PROD && (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 24)) {
+  console.error('FATAL: JWT_SECRET (min 24 chars) is required in production.');
+  process.exit(1);
+}
+const JWT_SECRET =
+  process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
+
+if (!process.env.DATABASE_URL) {
+  console.warn('WARNING: DATABASE_URL is not set. PostgreSQL queries will fail until configured.');
+}
+
+// Strict CORS allowlist (comma-separated origins in .env)
+const allowedOrigins = (process.env.CORS_ORIGIN || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-XSS-Protection', '0');
+  next();
+});
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.length === 0 || allowedOrigins.includes('*')) {
+        return callback(null, true);
+      }
+      if (allowedOrigins.includes(origin)) return callback(null, true);
+      return callback(new Error('Origin not allowed by CORS'));
+    },
+    credentials: true,
+  })
+);
+app.use(express.json({ limit: '8mb' }));
+
+// Lightweight in-memory rate limiter for auth/OTP endpoints (no extra deps)
+const rateBuckets = new Map();
+function rateLimit({ windowMs = 60_000, max = 15, message = 'Too many requests. Try again later.' }) {
+  return (req, res, next) => {
+    const key = `${req.path}:${req.ip || req.socket?.remoteAddress || 'unknown'}`;
+    const now = Date.now();
+    const bucket = rateBuckets.get(key) || { count: 0, resetAt: now + windowMs };
+    if (now > bucket.resetAt) {
+      bucket.count = 0;
+      bucket.resetAt = now + windowMs;
+    }
+    bucket.count += 1;
+    rateBuckets.set(key, bucket);
+    if (bucket.count > max) {
+      return res.status(429).json({ error: message });
+    }
+    next();
+  };
+}
 
 function signToken(user) {
   return jwt.sign({ sub: user.id, role: user.role, email: user.email }, JWT_SECRET, {
@@ -32,7 +91,39 @@ function normalizePhone(phone = '') {
 }
 
 function hashOtp(code = '') {
-  return crypto.createHash('sha256').update(String(code).trim()).digest('hex');
+  return crypto.createHash('sha256').update(`${JWT_SECRET}:${String(code).trim()}`).digest('hex');
+}
+
+function safeEqualHex(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+}
+
+async function sendSmsOtp(phone, code, purpose = 'verification') {
+  const apiKey = process.env.BULKSMSBD_API_KEY;
+  const senderId = process.env.BULKSMSBD_SENDER_ID;
+  const message = `Metrix Lifestyle OTP (${purpose}): ${code}. Valid for ${OTP_TTL_MINUTES} minutes. Do not share this code.`;
+
+  if (apiKey && senderId) {
+    const number = phone.startsWith('01') ? `88${phone}` : phone;
+    const url = `http://bulksmsbd.net/api/smsapi?api_key=${encodeURIComponent(
+      apiKey
+    )}&type=text&number=${encodeURIComponent(number)}&senderid=${encodeURIComponent(
+      senderId
+    )}&message=${encodeURIComponent(message)}`;
+    const resp = await fetch(url);
+    const body = await resp.text().catch(() => '');
+    if (!resp.ok) {
+      throw new Error(`SMS gateway error (${resp.status}): ${body.slice(0, 120)}`);
+    }
+    return { sent: true, provider: 'bulksmsbd' };
+  }
+
+  if (IS_PROD) {
+    throw new Error('SMS gateway is not configured (set BULKSMSBD_API_KEY & BULKSMSBD_SENDER_ID).');
+  }
+  console.log(`[DEV OTP] ${phone} -> ${code} (${purpose})`);
+  return { sent: false, provider: 'dev_console' };
 }
 
 function requireAuth(req, res, next) {
@@ -50,6 +141,13 @@ function requireAuth(req, res, next) {
 function requireAdmin(req, res, next) {
   if (!req.auth || (req.auth.role !== 'admin' && req.auth.role !== 'staff')) {
     return res.status(403).json({ error: 'Admin access required' });
+  }
+  next();
+}
+
+function requireSuperAdmin(req, res, next) {
+  if (!req.auth || req.auth.role !== 'admin') {
+    return res.status(403).json({ error: 'Super Admin access required' });
   }
   next();
 }
@@ -176,266 +274,330 @@ function mapSettingsRow(row, coupons = []) {
   };
 }
 
-app.use(cors({ origin: process.env.CORS_ORIGIN || '*' }));
-app.use(express.json({ limit: '8mb' }));
-
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: process.env.DATABASE_URL?.includes('localhost')
-    ? false
-    : { rejectUnauthorized: false },
+  ssl:
+    !process.env.DATABASE_URL || process.env.DATABASE_URL.includes('localhost')
+      ? false
+      : { rejectUnauthorized: false },
 });
 
-// Health Check
+// ======================== HEALTH CHECK ========================
 app.get('/api/health', async (_req, res) => {
   try {
     await pool.query('SELECT 1');
-    res.json({ ok: true, database: 'postgresql', timestamp: new Date().toISOString() });
+    res.json({
+      ok: true,
+      database: 'postgresql',
+      mode: IS_PROD ? 'production' : 'development',
+      smsConfigured: Boolean(process.env.BULKSMSBD_API_KEY && process.env.BULKSMSBD_SENDER_ID),
+      timestamp: new Date().toISOString(),
+    });
   } catch (err) {
-    res.status(500).json({ ok: false, error: err.message });
+    res.status(500).json({ ok: false, error: 'Database connection failed' });
   }
 });
 
 // ======================== OTP VERIFICATION ========================
-app.post('/api/auth/otp/send', async (req, res) => {
-  try {
-    const { identifier, channel = 'phone', purpose = 'register' } = req.body || {};
-    const cleanIdentifier =
-      channel === 'email' ? normalizeEmail(identifier) : normalizePhone(identifier);
+app.post(
+  '/api/auth/otp/send',
+  rateLimit({ windowMs: 60_000, max: 5, message: 'Too many OTP requests. Please wait 1 minute.' }),
+  async (req, res) => {
+    try {
+      const { identifier, channel = 'phone', purpose = 'register' } = req.body || {};
+      if (!['phone', 'email'].includes(channel)) {
+        return res.status(400).json({ error: 'Invalid OTP channel' });
+      }
+      if (!['register', 'login', 'reset_password'].includes(purpose)) {
+        return res.status(400).json({ error: 'Invalid OTP purpose' });
+      }
+      const cleanIdentifier =
+        channel === 'email' ? normalizeEmail(identifier) : normalizePhone(identifier);
 
-    if (!cleanIdentifier || (channel === 'phone' && !/^01[3-9]\d{8}$/.test(cleanIdentifier))) {
-      return res.status(400).json({ error: 'Valid Bangladesh mobile number or email required' });
+      if (!cleanIdentifier || (channel === 'phone' && !/^01[3-9]\d{8}$/.test(cleanIdentifier))) {
+        return res.status(400).json({ error: 'Valid Bangladesh mobile number (01XXXXXXXXX) required' });
+      }
+
+      const code = String(crypto.randomInt(100000, 1000000));
+      const codeHash = hashOtp(code);
+      const expiresAt = new Date(Date.now() + OTP_TTL_MINUTES * 60 * 1000);
+
+      await pool.query(
+        `INSERT INTO otp_verifications (identifier, channel, purpose, code_hash, expires_at)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [cleanIdentifier, channel, purpose, codeHash, expiresAt.toISOString()]
+      );
+
+      let smsStatus = { sent: false, provider: 'none' };
+      if (channel === 'phone') {
+        smsStatus = await sendSmsOtp(cleanIdentifier, code, purpose);
+      }
+
+      const response = {
+        ok: true,
+        identifier: cleanIdentifier,
+        channel,
+        purpose,
+        delivered: smsStatus.sent,
+        expiresInSeconds: OTP_TTL_MINUTES * 60,
+      };
+      if (!IS_PROD && !smsStatus.sent) {
+        response.devOtp = code;
+      }
+      res.json(response);
+    } catch (err) {
+      res.status(500).json({ error: err.message });
     }
-
-    const code = String(Math.floor(100000 + Math.random() * 900000));
-    const codeHash = hashOtp(code);
-    const expiresAt = new Date(Date.now() + OTP_TTL_MINUTES * 60 * 1000);
-
-    await pool.query(
-      `INSERT INTO otp_verifications (identifier, channel, purpose, code_hash, expires_at)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [cleanIdentifier, channel, purpose, codeHash, expiresAt.toISOString()]
-    );
-
-    // TODO: Connect live SMS gateway (BulkSMSBD / SSL Wireless / Twilio) here using process.env.SMS_API_KEY
-    const response = {
-      ok: true,
-      identifier: cleanIdentifier,
-      channel,
-      purpose,
-      expiresInSeconds: OTP_TTL_MINUTES * 60,
-    };
-    if (process.env.NODE_ENV !== 'production') {
-      response.demoOtp = code;
-    }
-    res.json(response);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
   }
-});
+);
 
-app.post('/api/auth/otp/verify', async (req, res) => {
-  try {
-    const { identifier, channel = 'phone', purpose = 'register', code } = req.body || {};
-    const cleanIdentifier =
-      channel === 'email' ? normalizeEmail(identifier) : normalizePhone(identifier);
-    if (!cleanIdentifier || !code) {
-      return res.status(400).json({ error: 'Identifier and 6-digit OTP code required' });
-    }
+app.post(
+  '/api/auth/otp/verify',
+  rateLimit({ windowMs: 60_000, max: 12, message: 'Too many OTP verification attempts.' }),
+  async (req, res) => {
+    try {
+      const { identifier, channel = 'phone', purpose = 'register', code } = req.body || {};
+      const cleanIdentifier =
+        channel === 'email' ? normalizeEmail(identifier) : normalizePhone(identifier);
+      if (!cleanIdentifier || !code) {
+        return res.status(400).json({ error: 'Identifier and 6-digit OTP code required' });
+      }
 
-    const { rows } = await pool.query(
-      `SELECT * FROM otp_verifications
-       WHERE identifier = $1 AND purpose = $2 AND verified_at IS NULL
-       ORDER BY created_at DESC LIMIT 1`,
-      [cleanIdentifier, purpose]
-    );
-    if (!rows.length) {
-      return res.status(404).json({ error: 'OTP not found. Please request a new code.' });
-    }
-    const otpRow = rows[0];
-    if (new Date(otpRow.expires_at).getTime() < Date.now()) {
-      return res.status(410).json({ error: 'OTP expired. Please request a new code.' });
-    }
-    if (otpRow.attempts >= 5) {
-      return res.status(429).json({ error: 'Too many invalid attempts. Request a new OTP.' });
-    }
-    if (otpRow.code_hash !== hashOtp(code)) {
-      await pool.query('UPDATE otp_verifications SET attempts = attempts + 1 WHERE id = $1', [
+      const { rows } = await pool.query(
+        `SELECT * FROM otp_verifications
+         WHERE identifier = $1 AND purpose = $2 AND verified_at IS NULL
+         ORDER BY created_at DESC LIMIT 1`,
+        [cleanIdentifier, purpose]
+      );
+      if (!rows.length) {
+        return res.status(404).json({ error: 'OTP not found. Please request a new code.' });
+      }
+      const otpRow = rows[0];
+      if (new Date(otpRow.expires_at).getTime() < Date.now()) {
+        return res.status(410).json({ error: 'OTP expired. Please request a new code.' });
+      }
+      if (otpRow.attempts >= 5) {
+        return res.status(429).json({ error: 'Too many invalid attempts. Request a new OTP.' });
+      }
+      if (!safeEqualHex(otpRow.code_hash, hashOtp(code))) {
+        await pool.query('UPDATE otp_verifications SET attempts = attempts + 1 WHERE id = $1', [
+          otpRow.id,
+        ]);
+        return res.status(400).json({ error: 'Invalid OTP code.' });
+      }
+
+      await pool.query('UPDATE otp_verifications SET verified_at = NOW() WHERE id = $1', [
         otpRow.id,
       ]);
-      return res.status(400).json({ error: 'Invalid OTP code.' });
+      res.json({ ok: true, verificationId: otpRow.id, identifier: cleanIdentifier });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
     }
-
-    await pool.query('UPDATE otp_verifications SET verified_at = NOW() WHERE id = $1', [
-      otpRow.id,
-    ]);
-    res.json({ ok: true, verificationId: otpRow.id, identifier: cleanIdentifier });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
   }
-});
+);
 
 // ======================== AUTH (JWT + bcrypt + Mandatory OTP) ========================
-app.post('/api/auth/register', async (req, res) => {
-  try {
-    const {
-      name,
-      email,
-      phone,
-      password,
-      city = 'ঢাকা',
-      address = '',
-      otpCode,
-      verificationId,
-    } = req.body || {};
+app.post(
+  '/api/auth/register',
+  rateLimit({ windowMs: 60_000, max: 10 }),
+  async (req, res) => {
+    try {
+      const {
+        name,
+        email,
+        phone,
+        password,
+        city = 'ঢাকা',
+        address = '',
+        otpCode,
+        verificationId,
+      } = req.body || {};
 
-    const cleanEmail = normalizeEmail(email);
-    const cleanPhone = normalizePhone(phone);
+      const cleanEmail = normalizeEmail(email);
+      const cleanPhone = normalizePhone(phone);
 
-    if (!name || !cleanEmail || !cleanPhone || !password || String(password).length < 6) {
-      return res.status(400).json({ error: 'All fields required (password min 6 chars)' });
-    }
-
-    // Enforce OTP verification before creating any new account
-    let phoneVerified = false;
-    if (verificationId) {
-      const { rows: vRows } = await pool.query(
-        `SELECT * FROM otp_verifications
-         WHERE id = $1 AND identifier = $2 AND purpose = 'register' AND verified_at IS NOT NULL
-         LIMIT 1`,
-        [verificationId, cleanPhone]
-      );
-      if (!vRows.length) return res.status(403).json({ error: 'OTP verification required' });
-      phoneVerified = true;
-    } else if (otpCode) {
-      const { rows: vRows } = await pool.query(
-        `SELECT * FROM otp_verifications
-         WHERE identifier = $1 AND purpose = 'register' AND verified_at IS NULL
-         ORDER BY created_at DESC LIMIT 1`,
-        [cleanPhone]
-      );
-      if (!vRows.length || new Date(vRows[0].expires_at).getTime() < Date.now()) {
-        return res.status(400).json({ error: 'Valid OTP required to register' });
+      if (!name || !cleanEmail || !cleanPhone || !password || String(password).length < 6) {
+        return res.status(400).json({ error: 'All fields required (password min 6 chars)' });
       }
-      if (vRows[0].code_hash !== hashOtp(otpCode)) {
-        await pool.query('UPDATE otp_verifications SET attempts = attempts + 1 WHERE id = $1', [
+
+      // Enforce mandatory OTP verification before creating any account
+      let phoneVerified = false;
+      if (verificationId) {
+        const { rows: vRows } = await pool.query(
+          `SELECT * FROM otp_verifications
+           WHERE id = $1 AND identifier = $2 AND purpose = 'register' AND verified_at IS NOT NULL
+           LIMIT 1`,
+          [verificationId, cleanPhone]
+        );
+        if (!vRows.length) return res.status(403).json({ error: 'Valid OTP verification required' });
+        phoneVerified = true;
+      } else if (otpCode) {
+        const { rows: vRows } = await pool.query(
+          `SELECT * FROM otp_verifications
+           WHERE identifier = $1 AND purpose = 'register' AND verified_at IS NULL
+           ORDER BY created_at DESC LIMIT 1`,
+          [cleanPhone]
+        );
+        if (!vRows.length || new Date(vRows[0].expires_at).getTime() < Date.now()) {
+          return res.status(400).json({ error: 'Valid OTP required to register' });
+        }
+        if (!safeEqualHex(vRows[0].code_hash, hashOtp(otpCode))) {
+          await pool.query('UPDATE otp_verifications SET attempts = attempts + 1 WHERE id = $1', [
+            vRows[0].id,
+          ]);
+          return res.status(400).json({ error: 'Invalid OTP code' });
+        }
+        await pool.query('UPDATE otp_verifications SET verified_at = NOW() WHERE id = $1', [
           vRows[0].id,
         ]);
-        return res.status(400).json({ error: 'Invalid OTP code' });
+        phoneVerified = true;
+      } else {
+        return res.status(400).json({ error: 'OTP verification is mandatory for account creation' });
       }
-      await pool.query('UPDATE otp_verifications SET verified_at = NOW() WHERE id = $1', [
-        vRows[0].id,
-      ]);
-      phoneVerified = true;
-    } else {
-      return res.status(400).json({ error: 'OTP verification is mandatory for account creation' });
-    }
 
-    const hash = await bcrypt.hash(password, 10);
-    const { rows } = await pool.query(
-      `INSERT INTO users (name, email, phone, password_hash, city, address, role, phone_verified, auth_provider)
-       VALUES ($1, $2, $3, $4, $5, $6, 'customer', $7, 'password')
-       RETURNING *`,
-      [name.trim(), cleanEmail, cleanPhone, hash, city, address, phoneVerified]
-    );
-    const user = mapUserRow(rows[0]);
-    const token = signToken(user);
-    res.status(201).json({ user, token });
-  } catch (err) {
-    if (err.code === '23505') {
-      return res.status(409).json({ error: 'Email or phone number already exists' });
-    }
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.post('/api/auth/login', async (req, res) => {
-  try {
-    const { email, password } = req.body || {};
-    const cleanEmail = normalizeEmail(email);
-    const cleanPhone = normalizePhone(email);
-    const { rows } = await pool.query(
-      `SELECT * FROM users
-       WHERE LOWER(email) = $1 OR (length($2) >= 9 AND regexp_replace(phone, '\\D', '', 'g') = $2)
-       LIMIT 1`,
-      [cleanEmail, cleanPhone]
-    );
-    if (!rows.length) return res.status(401).json({ error: 'Invalid credentials' });
-    const row = rows[0];
-    if (row.active === false) {
-      return res.status(403).json({ error: 'This account is blocked by admin.' });
-    }
-    const ok = await bcrypt.compare(password, row.password_hash);
-    if (!ok) return res.status(401).json({ error: 'Invalid credentials' });
-    const user = mapUserRow(row);
-    const token = signToken(user);
-    res.json({ user, token });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.post('/api/auth/google', async (req, res) => {
-  try {
-    const { email, name, avatarUrl } = req.body || {};
-    const cleanEmail = normalizeEmail(email);
-    if (!cleanEmail) return res.status(400).json({ error: 'Google email required' });
-
-    const { rows: existing } = await pool.query(
-      `SELECT * FROM users WHERE LOWER(email) = $1 LIMIT 1`,
-      [cleanEmail]
-    );
-    if (existing.length) {
-      if (existing[0].active === false) {
-        return res.status(403).json({ error: 'This account is blocked.' });
+      const hash = await bcrypt.hash(password, 12);
+      const { rows } = await pool.query(
+        `INSERT INTO users (name, email, phone, password_hash, city, address, role, phone_verified, auth_provider)
+         VALUES ($1, $2, $3, $4, $5, $6, 'customer', $7, 'password')
+         RETURNING *`,
+        [name.trim(), cleanEmail, cleanPhone, hash, city, address, phoneVerified]
+      );
+      const user = mapUserRow(rows[0]);
+      res.status(201).json({ user, token: signToken(user) });
+    } catch (err) {
+      if (err.code === '23505') {
+        return res.status(409).json({ error: 'Email or phone number already exists' });
       }
-      const user = mapUserRow(existing[0]);
-      return res.json({ user, token: signToken(user), created: false });
+      res.status(500).json({ error: err.message });
     }
-
-    const randomHash = await bcrypt.hash(crypto.randomUUID(), 10);
-    const { rows } = await pool.query(
-      `INSERT INTO users (name, email, phone, password_hash, avatar_url, role, email_verified, auth_provider)
-       VALUES ($1, $2, '', $3, $4, 'customer', TRUE, 'google')
-       RETURNING *`,
-      [name?.trim() || cleanEmail.split('@')[0], cleanEmail, randomHash, avatarUrl || null]
-    );
-    const user = mapUserRow(rows[0]);
-    res.status(201).json({ user, token: signToken(user), created: true });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
   }
-});
+);
 
-app.post('/api/auth/reset-password', async (req, res) => {
-  try {
-    const { identifier, verificationId, newPassword } = req.body || {};
-    if (!identifier || !verificationId || !newPassword || String(newPassword).length < 6) {
-      return res.status(400).json({ error: 'Identifier, verificationId & password (min 6 chars) required' });
+app.post(
+  '/api/auth/login',
+  rateLimit({ windowMs: 60_000, max: 12, message: 'Too many login attempts. Please wait.' }),
+  async (req, res) => {
+    try {
+      const { email, password } = req.body || {};
+      const cleanEmail = normalizeEmail(email);
+      const cleanPhone = normalizePhone(email);
+      const { rows } = await pool.query(
+        `SELECT * FROM users
+         WHERE LOWER(email) = $1 OR (length($2) >= 9 AND regexp_replace(phone, '\\D', '', 'g') = $2)
+         LIMIT 1`,
+        [cleanEmail, cleanPhone]
+      );
+      if (!rows.length) return res.status(401).json({ error: 'Invalid credentials' });
+      const row = rows[0];
+      if (row.active === false) {
+        return res.status(403).json({ error: 'This account is blocked by admin.' });
+      }
+      const ok = await bcrypt.compare(password, row.password_hash);
+      if (!ok) return res.status(401).json({ error: 'Invalid credentials' });
+      const user = mapUserRow(row);
+      res.json({ user, token: signToken(user) });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
     }
-    const cleanEmail = normalizeEmail(identifier);
-    const cleanPhone = normalizePhone(identifier);
-    const { rows: vRows } = await pool.query(
-      `SELECT * FROM otp_verifications
-       WHERE id = $1 AND purpose = 'reset_password' AND verified_at IS NOT NULL
-       LIMIT 1`,
-      [verificationId]
-    );
-    if (!vRows.length) return res.status(403).json({ error: 'Valid OTP verification required' });
-
-    const hash = await bcrypt.hash(newPassword, 10);
-    const { rows } = await pool.query(
-      `UPDATE users SET password_hash = $1, updated_at = NOW()
-       WHERE LOWER(email) = $2 OR regexp_replace(phone, '\\D', '', 'g') = $3
-       RETURNING *`,
-      [hash, cleanEmail, cleanPhone]
-    );
-    if (!rows.length) return res.status(404).json({ error: 'User not found' });
-    res.json({ ok: true, user: mapUserRow(rows[0]) });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
   }
-});
+);
+
+app.post(
+  '/api/auth/google',
+  rateLimit({ windowMs: 60_000, max: 15 }),
+  async (req, res) => {
+    try {
+      const { credential, email, name, avatarUrl } = req.body || {};
+      let gEmail = normalizeEmail(email);
+      let gName = name?.trim() || '';
+      let gAvatar = avatarUrl || null;
+
+      // Verify Google ID token server-side when provided
+      if (credential) {
+        const verifyResp = await fetch(
+          `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`
+        );
+        if (!verifyResp.ok) {
+          return res.status(401).json({ error: 'Invalid Google credential' });
+        }
+        const info = await verifyResp.json();
+        if (
+          process.env.GOOGLE_CLIENT_ID &&
+          info.aud !== process.env.GOOGLE_CLIENT_ID
+        ) {
+          return res.status(401).json({ error: 'Google token audience mismatch' });
+        }
+        gEmail = normalizeEmail(info.email);
+        gName = info.name || gName;
+        gAvatar = info.picture || gAvatar;
+      } else if (IS_PROD) {
+        return res.status(400).json({ error: 'Verified Google ID token required in production' });
+      }
+
+      if (!gEmail) return res.status(400).json({ error: 'Google email required' });
+
+      const { rows: existing } = await pool.query(
+        `SELECT * FROM users WHERE LOWER(email) = $1 LIMIT 1`,
+        [gEmail]
+      );
+      if (existing.length) {
+        if (existing[0].active === false) {
+          return res.status(403).json({ error: 'This account is blocked.' });
+        }
+        const user = mapUserRow(existing[0]);
+        return res.json({ user, token: signToken(user), created: false });
+      }
+
+      const randomHash = await bcrypt.hash(crypto.randomUUID(), 12);
+      const { rows } = await pool.query(
+        `INSERT INTO users (name, email, phone, password_hash, avatar_url, role, email_verified, auth_provider)
+         VALUES ($1, $2, '', $3, $4, 'customer', TRUE, 'google')
+         RETURNING *`,
+        [gName || gEmail.split('@')[0], gEmail, randomHash, gAvatar]
+      );
+      const user = mapUserRow(rows[0]);
+      res.status(201).json({ user, token: signToken(user), created: true });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  }
+);
+
+app.post(
+  '/api/auth/reset-password',
+  rateLimit({ windowMs: 60_000, max: 8 }),
+  async (req, res) => {
+    try {
+      const { identifier, verificationId, newPassword } = req.body || {};
+      if (!identifier || !verificationId || !newPassword || String(newPassword).length < 6) {
+        return res
+          .status(400)
+          .json({ error: 'Identifier, verificationId & password (min 6 chars) required' });
+      }
+      const cleanEmail = normalizeEmail(identifier);
+      const cleanPhone = normalizePhone(identifier);
+      const { rows: vRows } = await pool.query(
+        `SELECT * FROM otp_verifications
+         WHERE id = $1 AND purpose = 'reset_password' AND verified_at IS NOT NULL
+         LIMIT 1`,
+        [verificationId]
+      );
+      if (!vRows.length) return res.status(403).json({ error: 'Valid OTP verification required' });
+
+      const hash = await bcrypt.hash(newPassword, 12);
+      const { rows } = await pool.query(
+        `UPDATE users SET password_hash = $1, updated_at = NOW()
+         WHERE LOWER(email) = $2 OR regexp_replace(phone, '\\D', '', 'g') = $3
+         RETURNING *`,
+        [hash, cleanEmail, cleanPhone]
+      );
+      if (!rows.length) return res.status(404).json({ error: 'User not found' });
+      res.json({ ok: true, user: mapUserRow(rows[0]) });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  }
+);
 
 app.get('/api/auth/me', requireAuth, async (req, res) => {
   try {
@@ -457,9 +619,44 @@ app.get('/api/users', requireAuth, requireAdmin, async (_req, res) => {
   }
 });
 
-app.put('/api/users/:id', async (req, res) => {
+app.post('/api/users', requireAuth, requireSuperAdmin, async (req, res) => {
   try {
     const u = req.body || {};
+    if (!u.name || !u.email || !u.password || String(u.password).length < 6) {
+      return res.status(400).json({ error: 'Name, email and password (min 6 chars) required' });
+    }
+    const role = ['customer', 'staff', 'admin'].includes(u.role) ? u.role : 'staff';
+    const hash = await bcrypt.hash(u.password, 12);
+    const { rows } = await pool.query(
+      `INSERT INTO users (name, email, phone, password_hash, role, active, permissions)
+       VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb) RETURNING *`,
+      [
+        u.name.trim(),
+        normalizeEmail(u.email),
+        normalizePhone(u.phone || ''),
+        hash,
+        role,
+        u.active !== false,
+        JSON.stringify(u.permissions || []),
+      ]
+    );
+    res.status(201).json(mapUserRow(rows[0]));
+  } catch (err) {
+    if (err.code === '23505') return res.status(409).json({ error: 'Email or phone already exists' });
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/users/:id', requireAuth, async (req, res) => {
+  try {
+    const isAdmin = req.auth.role === 'admin' || req.auth.role === 'staff';
+    const isSelf = req.auth.sub === req.params.id;
+    if (!isAdmin && !isSelf) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    const u = req.body || {};
+    // Only super-admin can change role, active status, or permissions
+    const canManageRoles = req.auth.role === 'admin';
     const { rows } = await pool.query(
       `UPDATE users SET
         name = COALESCE($1, name),
@@ -487,9 +684,9 @@ app.put('/api/users/:id', async (req, res) => {
         u.dob ?? null,
         u.preferredSize ?? null,
         u.avatarUrl ?? null,
-        u.role ?? null,
-        typeof u.active === 'boolean' ? u.active : null,
-        u.permissions ? JSON.stringify(u.permissions) : null,
+        canManageRoles && u.role ? u.role : null,
+        canManageRoles && typeof u.active === 'boolean' ? u.active : null,
+        canManageRoles && u.permissions ? JSON.stringify(u.permissions) : null,
         u.devices ? JSON.stringify(u.devices) : null,
         req.params.id,
       ]
@@ -501,7 +698,7 @@ app.put('/api/users/:id', async (req, res) => {
   }
 });
 
-app.delete('/api/users/:id', requireAuth, requireAdmin, async (req, res) => {
+app.delete('/api/users/:id', requireAuth, requireSuperAdmin, async (req, res) => {
   try {
     await pool.query('DELETE FROM users WHERE id = $1', [req.params.id]);
     res.json({ ok: true });
@@ -520,7 +717,7 @@ app.get('/api/products', async (_req, res) => {
   }
 });
 
-app.post('/api/products', async (req, res) => {
+app.post('/api/products', requireAuth, requireAdmin, async (req, res) => {
   try {
     const p = req.body;
     const { rows } = await pool.query(
@@ -541,7 +738,7 @@ app.post('/api/products', async (req, res) => {
   }
 });
 
-app.put('/api/products/:id', async (req, res) => {
+app.put('/api/products/:id', requireAuth, requireAdmin, async (req, res) => {
   try {
     const p = req.body;
     const { rows } = await pool.query(
@@ -562,7 +759,7 @@ app.put('/api/products/:id', async (req, res) => {
   }
 });
 
-app.delete('/api/products/:id', async (req, res) => {
+app.delete('/api/products/:id', requireAuth, requireAdmin, async (req, res) => {
   try {
     await pool.query('DELETE FROM products WHERE id = $1', [req.params.id]);
     res.json({ ok: true });
@@ -572,7 +769,33 @@ app.delete('/api/products/:id', async (req, res) => {
 });
 
 // ======================== ORDERS ========================
-app.get('/api/orders', async (_req, res) => {
+app.get('/api/orders/track/:query', async (req, res) => {
+  try {
+    const q = String(req.params.query || '').trim();
+    const normPhone = normalizePhone(q);
+    const { rows: orders } = await pool.query(
+      `SELECT id, customer_name, city, total, status, created_at
+       FROM orders
+       WHERE UPPER(id) = UPPER($1) OR (length($2) >= 9 AND regexp_replace(phone, '\\D', '', 'g') = $2)
+       ORDER BY created_at DESC LIMIT 10`,
+      [q, normPhone]
+    );
+    res.json(
+      orders.map((o) => ({
+        id: o.id,
+        customerName: o.customer_name,
+        city: o.city,
+        total: o.total,
+        status: o.status,
+        createdAt: o.created_at,
+      }))
+    );
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/orders', requireAuth, requireAdmin, async (_req, res) => {
   try {
     const { rows: orders } = await pool.query('SELECT * FROM orders ORDER BY created_at DESC');
     const { rows: items } = await pool.query('SELECT * FROM order_items');
@@ -582,12 +805,12 @@ app.get('/api/orders', async (_req, res) => {
   }
 });
 
-app.post('/api/orders', async (req, res) => {
+app.post('/api/orders', rateLimit({ windowMs: 60_000, max: 15 }), async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const o = req.body;
-    const orderId = o.id || `MX-${Math.floor(1000 + Math.random() * 9000)}`;
+    const orderId = o.id || `MX-${crypto.randomInt(1000, 9999)}`;
     const { rows } = await client.query(
       `INSERT INTO orders (id, user_id, customer_name, email, phone, address, city, delivery_zone, payment_method, trx_id, subtotal, delivery_charge, discount, total, status, notes)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'pending',$15)
@@ -629,8 +852,12 @@ app.post('/api/orders', async (req, res) => {
   }
 });
 
-app.patch('/api/orders/:id/status', async (req, res) => {
+app.patch('/api/orders/:id/status', requireAuth, requireAdmin, async (req, res) => {
   try {
+    const allowed = ['pending', 'confirmed', 'shipped', 'delivered', 'cancelled'];
+    if (!allowed.includes(req.body.status)) {
+      return res.status(400).json({ error: 'Invalid order status' });
+    }
     const { rows } = await pool.query(
       'UPDATE orders SET status = $1 WHERE id = $2 RETURNING *',
       [req.body.status, req.params.id]
@@ -641,7 +868,7 @@ app.patch('/api/orders/:id/status', async (req, res) => {
   }
 });
 
-app.patch('/api/orders/:id/email-sent', async (req, res) => {
+app.patch('/api/orders/:id/email-sent', requireAuth, requireAdmin, async (req, res) => {
   try {
     const { rows } = await pool.query(
       `UPDATE orders SET confirmation_email_sent = TRUE, confirmation_email_sent_at = NOW()
@@ -654,7 +881,7 @@ app.patch('/api/orders/:id/email-sent', async (req, res) => {
   }
 });
 
-app.delete('/api/orders/:id', async (req, res) => {
+app.delete('/api/orders/:id', requireAuth, requireSuperAdmin, async (req, res) => {
   try {
     await pool.query('DELETE FROM orders WHERE id = $1', [req.params.id]);
     res.json({ ok: true });
@@ -686,7 +913,7 @@ app.get('/api/slides', async (_req, res) => {
   }
 });
 
-app.put('/api/slides', async (req, res) => {
+app.put('/api/slides', requireAuth, requireAdmin, async (req, res) => {
   const client = await pool.connect();
   try {
     const slides = Array.isArray(req.body) ? req.body : [];
@@ -740,7 +967,7 @@ app.get('/api/popup', async (_req, res) => {
   }
 });
 
-app.put('/api/popup', async (req, res) => {
+app.put('/api/popup', requireAuth, requireAdmin, async (req, res) => {
   try {
     const p = req.body || {};
     await pool.query(
@@ -782,7 +1009,7 @@ app.get('/api/coupons', async (_req, res) => {
   }
 });
 
-app.post('/api/coupons', async (req, res) => {
+app.post('/api/coupons', requireAuth, requireAdmin, async (req, res) => {
   try {
     const { code, percent, minOrder = 0, active = true } = req.body || {};
     const { rows } = await pool.query(
@@ -803,7 +1030,7 @@ app.post('/api/coupons', async (req, res) => {
   }
 });
 
-app.delete('/api/coupons/:code', async (req, res) => {
+app.delete('/api/coupons/:code', requireAuth, requireAdmin, async (req, res) => {
   try {
     await pool.query('DELETE FROM coupons WHERE UPPER(code) = UPPER($1)', [req.params.code]);
     res.json({ ok: true });
@@ -822,7 +1049,7 @@ app.get('/api/drops', async (_req, res) => {
   }
 });
 
-app.post('/api/drops', async (req, res) => {
+app.post('/api/drops', requireAuth, requireAdmin, async (req, res) => {
   try {
     const d = req.body || {};
     const { rows } = await pool.query(
@@ -840,7 +1067,7 @@ app.post('/api/drops', async (req, res) => {
   }
 });
 
-app.delete('/api/drops/:id', async (req, res) => {
+app.delete('/api/drops/:id', requireAuth, requireAdmin, async (req, res) => {
   try {
     await pool.query('DELETE FROM drops WHERE id = $1', [req.params.id]);
     res.json({ ok: true });
@@ -865,7 +1092,7 @@ app.get('/api/guides', async (_req, res) => {
   }
 });
 
-app.put('/api/guides', async (req, res) => {
+app.put('/api/guides', requireAuth, requireAdmin, async (req, res) => {
   const client = await pool.connect();
   try {
     const guides = Array.isArray(req.body) ? req.body : [];
@@ -905,7 +1132,7 @@ app.get('/api/stories', async (_req, res) => {
   }
 });
 
-app.put('/api/stories', async (req, res) => {
+app.put('/api/stories', requireAuth, requireAdmin, async (req, res) => {
   const client = await pool.connect();
   try {
     const stories = Array.isArray(req.body) ? req.body : [];
@@ -929,7 +1156,7 @@ app.put('/api/stories', async (req, res) => {
   }
 });
 
-app.get('/api/notifications', async (_req, res) => {
+app.get('/api/notifications', requireAuth, requireAdmin, async (_req, res) => {
   try {
     const { rows } = await pool.query('SELECT * FROM admin_notifications ORDER BY created_at DESC LIMIT 50');
     res.json(rows.map((n) => ({
@@ -946,7 +1173,7 @@ app.get('/api/notifications', async (_req, res) => {
   }
 });
 
-app.patch('/api/notifications/:id/read', async (req, res) => {
+app.patch('/api/notifications/:id/read', requireAuth, requireAdmin, async (req, res) => {
   try {
     await pool.query('UPDATE admin_notifications SET read = TRUE WHERE id = $1', [req.params.id]);
     res.json({ ok: true });
@@ -966,8 +1193,7 @@ app.get('/api/settings', async (_req, res) => {
   }
 });
 
-// Production persistence for navigation, social links, size chart, logo, favicon, email templates & settings
-app.put('/api/settings', async (req, res) => {
+app.put('/api/settings', requireAuth, requireAdmin, async (req, res) => {
   try {
     const s = req.body || {};
     const { rows } = await pool.query(
@@ -1046,5 +1272,5 @@ app.put('/api/settings', async (req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`Metrix Lifestyle PostgreSQL API running on http://localhost:${PORT}`);
+  console.log(`Metrix Lifestyle API running on http://localhost:${PORT} (${IS_PROD ? 'production' : 'development'})`);
 });

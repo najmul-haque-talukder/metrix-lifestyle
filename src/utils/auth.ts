@@ -15,6 +15,10 @@ export function isApiAuthEnabled(): boolean {
   return Boolean(API_URL);
 }
 
+export function getApiUrl(): string {
+  return API_URL;
+}
+
 /** Generate cryptographically random hex salt */
 function randomHex(bytes = 16): string {
   const arr = new Uint8Array(bytes);
@@ -32,13 +36,12 @@ export async function hashPassword(plain: string, existingSalt?: string): Promis
   return `sha256:${salt}:${hex}`;
 }
 
-/** Verifies password against salted SHA-256 hash (also migrates legacy plain-text once) */
+/** Verifies password against salted SHA-256 hash (also supports legacy seed fallback offline) */
 export async function verifyPassword(plain: string, stored: string): Promise<boolean> {
   if (!stored) return false;
   if (stored.startsWith('sha256:')) {
     const [, salt] = stored.split(':');
     const computed = await hashPassword(plain, salt);
-    // Constant-time compare
     if (computed.length !== stored.length) return false;
     let diff = 0;
     for (let i = 0; i < computed.length; i++) {
@@ -46,7 +49,6 @@ export async function verifyPassword(plain: string, stored: string): Promise<boo
     }
     return diff === 0;
   }
-  // Legacy plain-text fallback for existing localStorage seed accounts
   return plain === stored;
 }
 
@@ -92,7 +94,53 @@ export function clearAuthSession(): void {
   localStorage.removeItem(SESSION_KEY);
 }
 
-/** Optional live PostgreSQL + JWT API Login */
+/** Authenticated fetch wrapper that attaches JWT Bearer token automatically */
+export async function authFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const session = getActiveSession();
+  const headers = new Headers(init.headers || {});
+  if (!headers.has('Content-Type') && init.body) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (session?.token && !session.token.startsWith('mx_sess_')) {
+    headers.set('Authorization', `Bearer ${session.token}`);
+  }
+  return fetch(`${API_URL}${path}`, { ...init, headers });
+}
+
+/** Send real 6-digit OTP via PostgreSQL API + SMS gateway */
+export async function apiSendOtp(
+  identifier: string,
+  channel: 'phone' | 'email',
+  purpose: 'register' | 'login' | 'reset_password'
+): Promise<{ ok: boolean; delivered: boolean; devOtp?: string; expiresInSeconds: number }> {
+  const res = await fetch(`${API_URL}/api/auth/otp/send`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identifier, channel, purpose }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'OTP পাঠাতে সমস্যা হয়েছে');
+  return data;
+}
+
+/** Verify 6-digit OTP and get a one-time verificationId */
+export async function apiVerifyOtp(
+  identifier: string,
+  channel: 'phone' | 'email',
+  purpose: 'register' | 'login' | 'reset_password',
+  code: string
+): Promise<{ ok: boolean; verificationId: string; identifier: string }> {
+  const res = await fetch(`${API_URL}/api/auth/otp/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identifier, channel, purpose, code }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'OTP কোডটি সঠিক নয়');
+  return data;
+}
+
+/** Live PostgreSQL + JWT API Login */
 export async function apiLogin(
   identifier: string,
   password: string
@@ -110,7 +158,7 @@ export async function apiLogin(
   return res.json();
 }
 
-/** Optional live PostgreSQL + JWT API Registration */
+/** Live PostgreSQL + JWT API Registration (enforces verified OTP) */
 export async function apiRegister(payload: {
   name: string;
   email: string;
@@ -118,6 +166,8 @@ export async function apiRegister(payload: {
   password: string;
   city: string;
   address: string;
+  verificationId?: string;
+  otpCode?: string;
 }): Promise<{ user: User; token: string } | null> {
   if (!API_URL) return null;
   const res = await fetch(`${API_URL}/api/auth/register`, {
@@ -130,4 +180,38 @@ export async function apiRegister(payload: {
     throw new Error(err.error || 'Registration failed');
   }
   return res.json();
+}
+
+/** Server-verified Google OAuth login/signup */
+export async function apiGoogleLogin(payload: {
+  credential?: string;
+  email?: string;
+  name?: string;
+  avatarUrl?: string;
+}): Promise<{ user: User; token: string; created: boolean } | null> {
+  if (!API_URL) return null;
+  const res = await fetch(`${API_URL}/api/auth/google`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Google login failed');
+  return data;
+}
+
+/** Reset password after OTP verification */
+export async function apiResetPassword(payload: {
+  identifier: string;
+  verificationId: string;
+  newPassword: string;
+}): Promise<{ ok: boolean; user: User }> {
+  const res = await fetch(`${API_URL}/api/auth/reset-password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Password reset failed');
+  return data;
 }

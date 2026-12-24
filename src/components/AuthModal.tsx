@@ -18,7 +18,16 @@ import {
   normalizeEmail,
   normalizePhone,
 } from '../utils/security';
-import { createLocalSession } from '../utils/auth';
+import {
+  apiGoogleLogin,
+  apiLogin,
+  apiRegister,
+  apiSendOtp,
+  apiVerifyOtp,
+  createLocalSession,
+  isApiAuthEnabled,
+  saveApiSession,
+} from '../utils/auth';
 
 interface AuthModalProps {
   open: boolean;
@@ -76,6 +85,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [password, setPassword] = useState('');
   const [signupOtpSent, setSignupOtpSent] = useState('');
   const [signupOtpInput, setSignupOtpInput] = useState('');
+  const [apiBusy, setApiBusy] = useState(false);
 
   // Google Sign-In state (Real Google Identity Services OAuth + safe fallback)
   const [googlePromptOpen, setGooglePromptOpen] = useState(false);
@@ -112,7 +122,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             try {
               const decoded = decodeGoogleJwt(response.credential);
               if (decoded?.email) {
-                completeGoogleSignIn(decoded.email, decoded.name, decoded.picture);
+                completeGoogleSignIn(decoded.email, decoded.name, decoded.picture, response.credential);
               }
             } catch {
               setError('Google লগইন তথ্য পড়া যায়নি। আবার চেষ্টা করুন।');
@@ -140,8 +150,36 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   }, [open, tab, googleClientId]);
 
-  const completeGoogleSignIn = (gEmail: string, gName?: string, gPicture?: string) => {
+  const completeGoogleSignIn = async (
+    gEmail: string,
+    gName?: string,
+    gPicture?: string,
+    credential?: string
+  ) => {
     const cleanEmail = normalizeEmail(gEmail);
+    if (isApiAuthEnabled()) {
+      setApiBusy(true);
+      try {
+        const res = await apiGoogleLogin({
+          credential,
+          email: cleanEmail,
+          name: gName?.trim(),
+          avatarUrl: gPicture,
+        });
+        if (res?.user && res?.token) {
+          saveApiSession(res.user, res.token);
+          if (res.created) onRegister(res.user);
+          else onLogin(res.user);
+          setGooglePromptOpen(false);
+          onClose();
+        }
+      } catch (err: any) {
+        setError(err?.message || 'Google লগইন ব্যর্থ হয়েছে।');
+      } finally {
+        setApiBusy(false);
+      }
+      return;
+    }
     const existing = users.find((u) => normalizeEmail(u.email) === cleanEmail);
     if (existing) {
       if (existing.active === false) {
@@ -218,15 +256,42 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   const strength = getPasswordStrength(password);
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (lockSeconds > 0) return;
+    if (lockSeconds > 0 || apiBusy) return;
     setError('');
 
     const input = loginEmail.trim().toLowerCase();
     const inputNormPhone = normalizePhone(loginEmail);
     if (input.includes('@') && !EMAIL_REGEX.test(input)) {
       setError('সঠিক ইমেইল ফরম্যাট লিখুন (যেমন: name@example.com)।');
+      return;
+    }
+
+    // Live PostgreSQL + JWT Login when VITE_API_URL is configured
+    if (isApiAuthEnabled()) {
+      setApiBusy(true);
+      try {
+        const res = await apiLogin(input, loginPassword);
+        if (res?.user && res?.token) {
+          saveApiSession(res.user, res.token);
+          onLogin(res.user);
+          setLoginPassword('');
+          onClose();
+        }
+      } catch (err: any) {
+        const nextFails = failedAttempts + 1;
+        setFailedAttempts(nextFails);
+        if (nextFails >= 5) {
+          setLockSeconds(30);
+          setFailedAttempts(0);
+          setError('অতিরিক্ত ভুল চেষ্টার কারণে ৩০ সেকেন্ডের জন্য লগইন লক করা হয়েছে।');
+        } else {
+          setError(err?.message || 'ইমেইল/ফোন অথবা পাসওয়ার্ড সঠিক নয়।');
+        }
+      } finally {
+        setApiBusy(false);
+      }
       return;
     }
     const matched = users.find(
@@ -278,8 +343,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     onClose();
   };
 
-  const handleRegisterSubmit = (e: React.FormEvent) => {
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (apiBusy) return;
     setError('');
     if (!name.trim() || !email.trim() || !phone.trim() || password.length < 6) {
       setError('সব তথ্য সঠিকভাবে পূরণ করুন (পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে)।');
@@ -291,6 +357,51 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
     const normEmail = normalizeEmail(email);
     const normPhone = normalizePhone(phone);
+
+    // Live PostgreSQL + SMS OTP Registration when VITE_API_URL is configured
+    if (isApiAuthEnabled()) {
+      if (!/^01[3-9]\d{8}$/.test(normPhone)) {
+        setError('সঠিক ১১ সংখ্যার বাংলাদেশি মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)।');
+        return;
+      }
+      setApiBusy(true);
+      try {
+        if (!signupOtpSent) {
+          const otpRes = await apiSendOtp(normPhone, 'phone', 'register');
+          setSignupOtpSent('sent');
+          setSignupOtpInput('');
+          setSuccessMsg(
+            otpRes.delivered
+              ? `আপনার নম্বরে (${normPhone}) ৬ সংখ্যার OTP পাঠানো হয়েছে!`
+              : `OTP তৈরি হয়েছে (${normPhone})। ${otpRes.devOtp ? `(Dev OTP: ${otpRes.devOtp})` : 'SMS চেক করুন।'}`
+          );
+          return;
+        }
+        const verified = await apiVerifyOtp(normPhone, 'phone', 'register', signupOtpInput.trim());
+        const reg = await apiRegister({
+          name: name.trim(),
+          email: normEmail,
+          phone: normPhone,
+          password,
+          city: city.trim() || 'ঢাকা',
+          address: address.trim(),
+          verificationId: verified.verificationId,
+        });
+        if (reg?.user && reg?.token) {
+          saveApiSession(reg.user, reg.token);
+          onRegister(reg.user);
+          setSignupOtpSent('');
+          setSignupOtpInput('');
+          setSuccessMsg('');
+          onClose();
+        }
+      } catch (err: any) {
+        setError(err?.message || 'রেজিস্ট্রেশন সম্পন্ন হয়নি। আবার চেষ্টা করুন।');
+      } finally {
+        setApiBusy(false);
+      }
+      return;
+    }
     const emailExists = users.some((u) => normalizeEmail(u.email) === normEmail);
     if (emailExists) {
       setError('এই ইমেইল দিয়ে ইতিমধ্যেই একটি অ্যাকাউন্ট আছে। অনুগ্রহ করে লগইন করুন।');
