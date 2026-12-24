@@ -11,6 +11,7 @@ import {
   Star,
   RotateCcw,
   Zap,
+  Link2,
 } from 'lucide-react';
 import { Product, ProductSize } from '../types';
 import { CATEGORY_LABELS, formatTaka, toBnNumber } from '../utils/format';
@@ -48,6 +49,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
   const [qty, setQty] = useState(1);
   const [zoomActive, setZoomActive] = useState(false);
   const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
+  const [linkCopied, setLinkCopied] = useState(false);
 
   useEffect(() => {
     if (product) {
@@ -175,18 +177,36 @@ export const ProductModal: React.FC<ProductModalProps> = ({
           style={{ paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom, 0px))' }}
         >
           <div className="space-y-4">
-            {/* Meta Row: Category + Rating + Sold */}
-            <div className="flex items-center flex-wrap gap-2.5 text-xs">
-              <span className="px-2.5 py-1 rounded-full bg-canvas-100 text-forest-800 font-bold">
-                {CATEGORY_LABELS[product.category]}
-              </span>
-              <span className="inline-flex items-center gap-1 text-gold-600 font-bold">
-                <Star className="h-3.5 w-3.5 fill-gold-400 text-gold-400" />
-                {toBnNumber(product.rating)}
-              </span>
-              <span className="text-forest-600/75">
-                · {toBnNumber(product.soldCount)}+ বিক্রি হয়েছে
-              </span>
+            {/* Meta Row: Category + Rating + Sold + Share Link */}
+            <div className="flex items-center justify-between flex-wrap gap-2 text-xs">
+              <div className="flex items-center flex-wrap gap-2.5">
+                <span className="px-2.5 py-1 rounded-full bg-canvas-100 text-forest-800 font-bold">
+                  {CATEGORY_LABELS[product.category]}
+                </span>
+                <span className="inline-flex items-center gap-1 text-gold-600 font-bold">
+                  <Star className="h-3.5 w-3.5 fill-gold-400 text-gold-400" />
+                  {toBnNumber(product.rating)}
+                </span>
+                <span className="text-forest-600/75">
+                  · {toBnNumber(product.soldCount)}+ বিক্রি হয়েছে
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const shareUrl = `${window.location.origin}/?product=${encodeURIComponent(
+                    product.id
+                  )}`;
+                  navigator.clipboard?.writeText(shareUrl);
+                  setLinkCopied(true);
+                  setTimeout(() => setLinkCopied(false), 2000);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-canvas-100 hover:bg-forest-900 text-forest-800 hover:text-gold-300 text-[11px] font-bold transition-colors"
+                title="পণ্যের শেয়ার লিংক কপি করুন"
+              >
+                <Link2 className="h-3 w-3" />
+                {linkCopied ? 'লিংক কপি হয়েছে!' : 'লিংক কপি'}
+              </button>
             </div>
 
             {/* Title & Subtitle */}

@@ -47,6 +47,7 @@ import {
   ViewMode,
 } from './types';
 import { Lang } from './utils/i18n';
+import { dedupeUsers, normalizeEmail, normalizePhone } from './utils/security';
 import { formatTaka } from './utils/format';
 import { clearAuthSession, getActiveSession, hashPassword } from './utils/auth';
 
@@ -77,7 +78,7 @@ export function App() {
     loadStorage('metrix_orders_v1', SEED_ORDERS)
   );
   const [users, setUsers] = useState<User[]>(() =>
-    loadStorage('metrix_users_v2', SEED_USERS)
+    dedupeUsers(loadStorage('metrix_users_v2', SEED_USERS))
   );
   const [currentUser, setCurrentUser] = useState<User | null>(() =>
     loadStorage('metrix_current_user_v1', null)
@@ -218,6 +219,52 @@ export function App() {
         // Fallback silently to local state when API server is offline
       });
   }, []);
+  // Real shareable Product & Category URL deep-linking (/?product=mx-p-101, /?page=shop&category=polo)
+  useEffect(() => {
+    const syncFromUrl = () => {
+      const params = new URLSearchParams(window.location.search);
+      const prodId = params.get('product');
+      const page = params.get('page');
+      const cat = params.get('category') as CategorySlug | 'all' | null;
+      if (prodId) {
+        const found = products.find((p) => p.id === prodId);
+        if (found) setActiveProduct(found);
+      } else {
+        setActiveProduct(null);
+      }
+      if (page === 'shop') {
+        setViewMode('shop');
+        if (cat) setSelectedCategory(cat);
+      }
+    };
+    syncFromUrl();
+    window.addEventListener('popstate', syncFromUrl);
+    return () => window.removeEventListener('popstate', syncFromUrl);
+  }, [products]);
+
+  // Keep browser URL & SEO meta title/description updated live for every product & category
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (activeProduct) {
+      url.searchParams.set('product', activeProduct.id);
+      document.title = `${activeProduct.name} — মেট্রিক্স লাইফস্টাইল`;
+      const metaDesc = document.querySelector('meta[name="description"]');
+      if (metaDesc) metaDesc.setAttribute('content', activeProduct.description || activeProduct.subtitle);
+    } else {
+      url.searchParams.delete('product');
+      if (viewMode === 'shop') {
+        url.searchParams.set('page', 'shop');
+        url.searchParams.set('category', selectedCategory);
+        document.title = `${selectedCategory === 'all' ? 'সব কালেকশন' : selectedCategory} — মেট্রিক্স লাইফস্টাইল`;
+      } else {
+        url.searchParams.delete('page');
+        url.searchParams.delete('category');
+        document.title = 'মেট্রিক্স লাইফস্টাইল — প্রতিদিনের স্টাইল, আপনার পরিচয়ে | Metrix Lifestyle';
+      }
+    }
+    window.history.replaceState({}, '', url.pathname + (url.search || ''));
+  }, [activeProduct, viewMode, selectedCategory]);
+
   // Live favicon update whenever admin changes favicon
   useEffect(() => {
     if (!settings.faviconUrl) return;
@@ -454,7 +501,17 @@ export function App() {
   };
 
   const handleRegister = (newUser: User) => {
-    setUsers((prev) => [...prev, newUser]);
+    setUsers((prev) => {
+      const nEmail = normalizeEmail(newUser.email);
+      const nPhone = normalizePhone(newUser.phone);
+      const exists = prev.some(
+        (u) =>
+          normalizeEmail(u.email) === nEmail ||
+          (nPhone.length >= 9 && normalizePhone(u.phone) === nPhone)
+      );
+      if (exists) return prev;
+      return dedupeUsers([...prev, newUser]);
+    });
     setCurrentUser(newUser);
     pushNotification(
       'lead',

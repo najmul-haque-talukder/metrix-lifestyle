@@ -5,20 +5,66 @@
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
--- 1. USERS (Customers & Admins)
+-- 1. USERS (Customers, Staff & Admins)
 CREATE TABLE IF NOT EXISTS users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name VARCHAR(120) NOT NULL,
-  email VARCHAR(160) UNIQUE NOT NULL,
-  phone VARCHAR(30) NOT NULL,
+  email VARCHAR(160) NOT NULL,
+  phone VARCHAR(30) DEFAULT '',
+  alt_phone VARCHAR(30) DEFAULT '',
   password_hash TEXT NOT NULL,
   city VARCHAR(80) DEFAULT 'ঢাকা',
   address TEXT DEFAULT '',
-  role VARCHAR(20) NOT NULL DEFAULT 'customer' CHECK (role IN ('customer', 'admin')),
+  gender VARCHAR(30) DEFAULT '',
+  dob VARCHAR(30) DEFAULT '',
+  preferred_size VARCHAR(10) DEFAULT 'L',
+  avatar_url TEXT,
+  role VARCHAR(20) NOT NULL DEFAULT 'customer' CHECK (role IN ('customer', 'staff', 'admin')),
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  permissions JSONB NOT NULL DEFAULT '[]'::jsonb,
+  devices JSONB NOT NULL DEFAULT '[]'::jsonb,
+  phone_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  email_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  auth_provider VARCHAR(20) NOT NULL DEFAULT 'password'
+    CHECK (auth_provider IN ('password', 'google', 'phone_otp')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Safe idempotent migrations for existing databases
+ALTER TABLE users ADD COLUMN IF NOT EXISTS alt_phone VARCHAR(30) DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS gender VARCHAR(30) DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS dob VARCHAR(30) DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_size VARCHAR(10) DEFAULT 'L';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS permissions JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS devices JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_verified BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider VARCHAR(20) NOT NULL DEFAULT 'password';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+-- Case-insensitive unique email & partial unique phone to prevent duplicate users
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower ON users (LOWER(email));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_unique
+  ON users (regexp_replace(phone, '\D', '', 'g'))
+  WHERE phone IS NOT NULL AND length(regexp_replace(phone, '\D', '', 'g')) >= 9;
+
+-- 2. OTP VERIFICATIONS (Mandatory Signup, Phone Login & Password Reset)
+CREATE TABLE IF NOT EXISTS otp_verifications (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  identifier VARCHAR(160) NOT NULL,
+  channel VARCHAR(16) NOT NULL CHECK (channel IN ('phone', 'email')),
+  purpose VARCHAR(24) NOT NULL CHECK (purpose IN ('register', 'login', 'reset_password')),
+  code_hash TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  expires_at TIMESTAMPTZ NOT NULL,
+  verified_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 2. PRODUCTS
+-- 3. PRODUCTS
 CREATE TABLE IF NOT EXISTS products (
   id VARCHAR(40) PRIMARY KEY,
   name VARCHAR(180) NOT NULL,
@@ -43,7 +89,7 @@ CREATE TABLE IF NOT EXISTS products (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 3. ORDERS
+-- 4. ORDERS
 CREATE TABLE IF NOT EXISTS orders (
   id VARCHAR(30) PRIMARY KEY,
   user_id UUID REFERENCES users(id) ON DELETE SET NULL,
@@ -67,7 +113,7 @@ CREATE TABLE IF NOT EXISTS orders (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 4. ORDER ITEMS
+-- 5. ORDER ITEMS
 CREATE TABLE IF NOT EXISTS order_items (
   id SERIAL PRIMARY KEY,
   order_id VARCHAR(30) NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
@@ -80,7 +126,7 @@ CREATE TABLE IF NOT EXISTS order_items (
   qty INTEGER NOT NULL CHECK (qty > 0)
 );
 
--- 5. HERO SLIDES
+-- 6. HERO SLIDES
 CREATE TABLE IF NOT EXISTS hero_slides (
   id VARCHAR(40) PRIMARY KEY,
   eyebrow VARCHAR(180) NOT NULL,
@@ -97,7 +143,7 @@ CREATE TABLE IF NOT EXISTS hero_slides (
   active BOOLEAN NOT NULL DEFAULT TRUE
 );
 
--- 6. PROMOTIONAL POPUP CONFIG (Singleton row id = 1)
+-- 7. PROMOTIONAL POPUP CONFIG (Singleton row id = 1)
 CREATE TABLE IF NOT EXISTS promo_popup (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   enabled BOOLEAN NOT NULL DEFAULT TRUE,
@@ -116,7 +162,7 @@ CREATE TABLE IF NOT EXISTS promo_popup (
   show_once_per_session BOOLEAN NOT NULL DEFAULT TRUE
 );
 
--- 7. COUPONS
+-- 8. COUPONS
 CREATE TABLE IF NOT EXISTS coupons (
   code VARCHAR(40) PRIMARY KEY,
   percent INTEGER NOT NULL CHECK (percent BETWEEN 1 AND 90),
@@ -125,7 +171,7 @@ CREATE TABLE IF NOT EXISTS coupons (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 8. DROPS & EVENTS
+-- 9. DROPS & EVENTS
 CREATE TABLE IF NOT EXISTS drops (
   id VARCHAR(40) PRIMARY KEY,
   day VARCHAR(10) NOT NULL,
@@ -138,7 +184,7 @@ CREATE TABLE IF NOT EXISTS drops (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 9. STYLE GUIDES ("কেনার আগে জানুন")
+-- 10. STYLE GUIDES ("কেনার আগে জানুন")
 CREATE TABLE IF NOT EXISTS style_guides (
   id VARCHAR(40) PRIMARY KEY,
   title VARCHAR(220) NOT NULL,
@@ -150,7 +196,7 @@ CREATE TABLE IF NOT EXISTS style_guides (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 10. LOOKBOOK STORIES ("একটা স্টাইল কাহিনী")
+-- 11. LOOKBOOK STORIES ("একটা স্টাইল কাহিনী")
 CREATE TABLE IF NOT EXISTS lookbook_stories (
   id VARCHAR(40) PRIMARY KEY,
   title VARCHAR(220) NOT NULL,
@@ -162,7 +208,7 @@ CREATE TABLE IF NOT EXISTS lookbook_stories (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 11. ADMIN NOTIFICATIONS (New Orders & Leads)
+-- 12. ADMIN NOTIFICATIONS (New Orders & Leads)
 CREATE TABLE IF NOT EXISTS admin_notifications (
   id VARCHAR(60) PRIMARY KEY,
   type VARCHAR(20) NOT NULL CHECK (type IN ('order', 'lead')),
@@ -173,7 +219,7 @@ CREATE TABLE IF NOT EXISTS admin_notifications (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 12. STORE SETTINGS (Singleton row id = 1)
+-- 13. STORE SETTINGS (Singleton row id = 1)
 CREATE TABLE IF NOT EXISTS store_settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   brand_name VARCHAR(120) NOT NULL,
@@ -187,6 +233,7 @@ CREATE TABLE IF NOT EXISTS store_settings (
   instagram_url TEXT DEFAULT '',
   youtube_url TEXT DEFAULT '',
   whatsapp_url TEXT DEFAULT '',
+  social_links JSONB NOT NULL DEFAULT '[]'::jsonb,
   dhaka_delivery INTEGER NOT NULL DEFAULT 70,
   outside_delivery INTEGER NOT NULL DEFAULT 130,
   free_delivery_min INTEGER NOT NULL DEFAULT 0,
@@ -204,7 +251,11 @@ CREATE TABLE IF NOT EXISTS store_settings (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS social_links JSONB NOT NULL DEFAULT '[]'::jsonb;
+
 -- Indexes for fast queries
+CREATE INDEX IF NOT EXISTS idx_otp_identifier_purpose ON otp_verifications(identifier, purpose, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
 CREATE INDEX IF NOT EXISTS idx_products_category ON products(category);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
 CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at DESC);

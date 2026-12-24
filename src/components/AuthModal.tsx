@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   X,
   Lock,
@@ -12,7 +12,13 @@ import {
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { User } from '../types';
-import { getCurrentDeviceLabel, getPasswordStrength } from '../utils/security';
+import {
+  getCurrentDeviceLabel,
+  getPasswordStrength,
+  normalizeEmail,
+  normalizePhone,
+} from '../utils/security';
+import { createLocalSession } from '../utils/auth';
 
 interface AuthModalProps {
   open: boolean;
@@ -35,10 +41,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onRegister,
   onResetPassword,
 }) => {
-  const [tab, setTab] = useState<'login' | 'register' | 'forgot'>(initialTab);
+  const [tab, setTab] = useState<'login' | 'register' | 'forgot' | 'phone-otp'>(initialTab);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [showPass, setShowPass] = useState(false);
+
+  // Phone OTP Login state
+  const [otpPhone, setOtpPhone] = useState('');
+  const [otpName, setOtpName] = useState('');
+  const [phoneOtpSent, setPhoneOtpSent] = useState('');
+  const [phoneOtpInput, setPhoneOtpInput] = useState('');
 
   // Forgot password state
   const [forgotIdentifier, setForgotIdentifier] = useState('');
@@ -55,31 +67,88 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
 
-  // Register state
+  // Register state (2-step mandatory OTP verification!)
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [city, setCity] = useState('ঢাকা');
   const [address, setAddress] = useState('');
   const [password, setPassword] = useState('');
+  const [signupOtpSent, setSignupOtpSent] = useState('');
+  const [signupOtpInput, setSignupOtpInput] = useState('');
 
   // Google Sign-In state (Real Google Identity Services OAuth + safe fallback)
   const [googlePromptOpen, setGooglePromptOpen] = useState(false);
   const [googleEmail, setGoogleEmail] = useState('');
   const [googleName, setGoogleName] = useState('');
   const googleClientId = (import.meta as any).env?.VITE_GOOGLE_CLIENT_ID || '';
+  const googleBtnRef = useRef<HTMLDivElement>(null);
 
   const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
+  const decodeGoogleJwt = (credential: string) => {
+    const payloadBase64 = credential.split('.')[1];
+    return JSON.parse(
+      decodeURIComponent(
+        atob(payloadBase64.replace(/-/g, '+').replace(/_/g, '/'))
+          .split('')
+          .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+          .join('')
+      )
+    );
+  };
+
+  // Render official Google button whenever modal opens and VITE_GOOGLE_CLIENT_ID is configured
+  useEffect(() => {
+    if (!open || !googleClientId || tab === 'forgot') return;
+    const tryRender = () => {
+      const g = (window as any).google;
+      if (!g?.accounts?.id || !googleBtnRef.current) return false;
+      try {
+        g.accounts.id.initialize({
+          client_id: googleClientId,
+          callback: (response: { credential?: string }) => {
+            if (!response?.credential) return;
+            try {
+              const decoded = decodeGoogleJwt(response.credential);
+              if (decoded?.email) {
+                completeGoogleSignIn(decoded.email, decoded.name, decoded.picture);
+              }
+            } catch {
+              setError('Google লগইন তথ্য পড়া যায়নি। আবার চেষ্টা করুন।');
+            }
+          },
+        });
+        googleBtnRef.current.innerHTML = '';
+        g.accounts.id.renderButton(googleBtnRef.current, {
+          theme: 'outline',
+          size: 'large',
+          shape: 'pill',
+          width: 340,
+          text: tab === 'login' ? 'continue_with' : 'signup_with',
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    if (!tryRender()) {
+      const timer = setInterval(() => {
+        if (tryRender()) clearInterval(timer);
+      }, 300);
+      return () => clearInterval(timer);
+    }
+  }, [open, tab, googleClientId]);
+
   const completeGoogleSignIn = (gEmail: string, gName?: string, gPicture?: string) => {
-    const cleanEmail = gEmail.trim().toLowerCase();
-    const existing = users.find((u) => u.email.toLowerCase() === cleanEmail);
+    const cleanEmail = normalizeEmail(gEmail);
+    const existing = users.find((u) => normalizeEmail(u.email) === cleanEmail);
     if (existing) {
       if (existing.active === false) {
         setError('এই অ্যাকাউন্টটি ব্লক করা হয়েছে।');
         return;
       }
-      onLogin({
+      const updatedUser: User = {
         ...existing,
         avatarUrl: existing.avatarUrl || gPicture,
         devices: [
@@ -92,7 +161,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           },
           ...(existing.devices || []).map((d) => ({ ...d, current: false })).slice(0, 3),
         ],
-      });
+      };
+      createLocalSession(updatedUser);
+      onLogin(updatedUser);
     } else {
       const newGoogleUser: User = {
         id: `usr-g-${Date.now().toString().slice(-5)}`,
@@ -116,6 +187,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         ],
         createdAt: new Date().toISOString().slice(0, 10),
       };
+      createLocalSession(newGoogleUser);
       onRegister(newGoogleUser);
     }
     setGooglePromptOpen(false);
@@ -127,35 +199,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     const g = (window as any).google;
     if (googleClientId && g?.accounts?.id) {
       try {
-        g.accounts.id.initialize({
-          client_id: googleClientId,
-          callback: (response: { credential?: string }) => {
-            if (!response?.credential) return;
-            try {
-              const payloadBase64 = response.credential.split('.')[1];
-              const decoded = JSON.parse(
-                decodeURIComponent(
-                  atob(payloadBase64.replace(/-/g, '+').replace(/_/g, '/'))
-                    .split('')
-                    .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-                    .join('')
-                )
-              );
-              if (decoded.email) {
-                completeGoogleSignIn(decoded.email, decoded.name, decoded.picture);
-              }
-            } catch {
-              setError('Google লগইন তথ্য পড়া যায়নি। আবার চেষ্টা করুন।');
-            }
-          },
-        });
         g.accounts.id.prompt();
         return;
       } catch {
-        // Fallback below if popup blocked
+        // Fallback below if blocked
       }
     }
-    // Fallback when VITE_GOOGLE_CLIENT_ID is not yet set in env
     setGooglePromptOpen(true);
   };
 
@@ -175,15 +224,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setError('');
 
     const input = loginEmail.trim().toLowerCase();
-    const inputDigits = loginEmail.trim().replace(/\D/g, '');
+    const inputNormPhone = normalizePhone(loginEmail);
     if (input.includes('@') && !EMAIL_REGEX.test(input)) {
       setError('সঠিক ইমেইল ফরম্যাট লিখুন (যেমন: name@example.com)।');
       return;
     }
     const matched = users.find(
       (u) =>
-        (u.email.toLowerCase() === input ||
-          (inputDigits.length >= 6 && u.phone.replace(/\D/g, '') === inputDigits)) &&
+        (normalizeEmail(u.email) === input ||
+          (inputNormPhone.length >= 9 && normalizePhone(u.phone) === inputNormPhone)) &&
         u.password === loginPassword
     );
 
@@ -222,7 +271,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         .slice(0, 4),
     ];
 
-    onLogin({ ...matched, devices: updatedDevices });
+    const loggedInUser = { ...matched, devices: updatedDevices };
+    createLocalSession(loggedInUser);
+    onLogin(loggedInUser);
     setLoginPassword('');
     onClose();
   };
@@ -238,15 +289,39 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setError('সঠিক ইমেইল ঠিকানা লিখুন (যেমন: name@gmail.com)।');
       return;
     }
-    const exists = users.some((u) => u.email.toLowerCase() === email.trim().toLowerCase());
-    if (exists) {
-      setError('এই ইমেইল দিয়ে ইতিমধ্যেই একটি অ্যাকাউন্ট আছে। লগইন করুন।');
+    const normEmail = normalizeEmail(email);
+    const normPhone = normalizePhone(phone);
+    const emailExists = users.some((u) => normalizeEmail(u.email) === normEmail);
+    if (emailExists) {
+      setError('এই ইমেইল দিয়ে ইতিমধ্যেই একটি অ্যাকাউন্ট আছে। অনুগ্রহ করে লগইন করুন।');
       return;
     }
+    const phoneExists =
+      normPhone.length >= 9 && users.some((u) => normalizePhone(u.phone) === normPhone);
+    if (phoneExists) {
+      setError('এই মোবাইল নম্বর দিয়ে ইতিমধ্যেই একটি অ্যাকাউন্ট আছে। অনুগ্রহ করে লগইন করুন।');
+      return;
+    }
+
+    // Step 1: require 6-digit OTP before creating ANY new account
+    if (!signupOtpSent) {
+      const otp = String(Math.floor(100000 + Math.random() * 900000));
+      setSignupOtpSent(otp);
+      setSignupOtpInput('');
+      setSuccessMsg(`যাচাইকরণ OTP পাঠানো হয়েছে (${phone.trim()})! (ডেমো কোড: ${otp})`);
+      return;
+    }
+
+    // Step 2: verify exact OTP before account creation
+    if (signupOtpInput.trim() !== signupOtpSent) {
+      setError('সঠিক ৬ সংখ্যার OTP কোড দিন।');
+      return;
+    }
+
     const newUser: User = {
       id: `usr-${Date.now().toString().slice(-5)}`,
       name: name.trim(),
-      email: email.trim().toLowerCase(),
+      email: normEmail,
       phone: phone.trim(),
       password,
       city: city.trim() || 'ঢাকা',
@@ -264,7 +339,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       ],
       createdAt: new Date().toISOString().slice(0, 10),
     };
+    createLocalSession(newUser);
     onRegister(newUser);
+    setSignupOtpSent('');
+    setSignupOtpInput('');
+    setSuccessMsg('');
     onClose();
   };
 
@@ -284,6 +363,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <h3 className="font-display text-xl font-bold mt-2">
               {tab === 'login'
                 ? 'নিরাপদ লগইন'
+                : tab === 'phone-otp'
+                ? 'মোবাইল নম্বর দিয়ে লগইন'
                 : tab === 'forgot'
                 ? 'পাসওয়ার্ড রিসেট করুন'
                 : 'নতুন অ্যাকাউন্ট খুলুন'}
@@ -304,6 +385,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             onClick={() => {
               setTab('login');
               setError('');
+              setSuccessMsg('');
+              setSignupOtpSent('');
+              setSignupOtpInput('');
             }}
             className={`py-2 rounded-xl font-display font-bold text-sm transition-colors ${
               tab === 'login'
@@ -318,6 +402,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             onClick={() => {
               setTab('register');
               setError('');
+              setSuccessMsg('');
+              setSignupOtpSent('');
+              setSignupOtpInput('');
             }}
             className={`py-2 rounded-xl font-display font-bold text-sm transition-colors ${
               tab === 'register'
@@ -423,18 +510,196 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
               <button
                 type="button"
-                onClick={handleTriggerGoogleOAuth}
-                className="w-full h-11 rounded-full border border-canvas-300 bg-white hover:bg-canvas-50 text-forest-900 font-display font-bold text-sm inline-flex items-center justify-center gap-2.5 transition-colors shadow-sm"
+                onClick={() => {
+                  setError('');
+                  setSuccessMsg('');
+                  setPhoneOtpSent('');
+                  setPhoneOtpInput('');
+                  setTab('phone-otp');
+                }}
+                className="w-full h-11 rounded-full bg-forest-900 hover:bg-forest-800 text-gold-300 font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors"
               >
-                <svg viewBox="0 0 24 24" className="h-4 w-4">
-                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
-                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
-                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"/>
-                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
-                </svg>
-                Google দিয়ে চালিয়ে যান
+                <Phone className="h-4 w-4" />
+                মোবাইল নম্বর (OTP) দিয়ে লগইন করুন
               </button>
+
+              {googleClientId ? (
+                <div ref={googleBtnRef} className="w-full flex justify-center min-h-[44px]" />
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleTriggerGoogleOAuth}
+                  className="w-full h-11 rounded-full border border-canvas-300 bg-white hover:bg-canvas-50 text-forest-900 font-display font-bold text-sm inline-flex items-center justify-center gap-2.5 transition-colors shadow-sm"
+                >
+                  <svg viewBox="0 0 24 24" className="h-4 w-4">
+                    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                    <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"/>
+                    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+                  </svg>
+                  Google দিয়ে চালিয়ে যান
+                </button>
+              )}
             </form>
+          ) : tab === 'phone-otp' ? (
+            <div className="space-y-4">
+              {!phoneOtpSent ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setError('');
+                    const cleanPhone = normalizePhone(otpPhone);
+                    if (!/^01[3-9]\d{8}$/.test(cleanPhone)) {
+                      setError('সঠিক ১১ সংখ্যার বাংলাদেশি মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)।');
+                      return;
+                    }
+                    const otp = String(Math.floor(100000 + Math.random() * 900000));
+                    setPhoneOtpSent(otp);
+                    setSuccessMsg(`আপনার নম্বরে OTP পাঠানো হয়েছে! (ডেমো কোড: ${otp})`);
+                  }}
+                  className="space-y-3.5"
+                >
+                  <p className="text-xs text-forest-600 leading-relaxed">
+                    পাসওয়ার্ড ছাড়াই আপনার মোবাইল নম্বর দিয়ে ৬ সংখ্যার OTP-এর মাধ্যমে দ্রুত লগইন বা নতুন অ্যাকাউন্ট খুলুন।
+                  </p>
+                  <div>
+                    <label className="block text-xs font-bold text-forest-900 mb-1">
+                      মোবাইল নম্বর *
+                    </label>
+                    <div className="relative">
+                      <Phone className="h-4 w-4 text-forest-600/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        required
+                        value={otpPhone}
+                        onChange={(e) => setOtpPhone(e.target.value)}
+                        placeholder="01XXXXXXXXX"
+                        className="w-full h-11 pl-10 pr-4 rounded-xl border border-canvas-300 text-sm focus:outline-none focus:border-forest-900"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-forest-900 mb-1">
+                      আপনার নাম (নতুন অ্যাকাউন্টের জন্য, ঐচ্ছিক)
+                    </label>
+                    <input
+                      value={otpName}
+                      onChange={(e) => setOtpName(e.target.value)}
+                      placeholder="আপনার নাম"
+                      className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full h-11 rounded-full bg-forest-900 hover:bg-crimson-500 text-gold-300 hover:text-white font-display font-bold text-sm transition-colors"
+                  >
+                    OTP কোড পাঠান
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab('login');
+                      setError('');
+                      setSuccessMsg('');
+                    }}
+                    className="w-full py-1.5 text-xs font-bold text-forest-700 hover:underline"
+                  >
+                    ← ইমেইল লগইনে ফিরে যান
+                  </button>
+                </form>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setError('');
+                    if (phoneOtpInput.trim() !== phoneOtpSent) {
+                      setError('OTP কোডটি সঠিক নয়। আবার চেষ্টা করুন।');
+                      return;
+                    }
+                    const cleanPhone = normalizePhone(otpPhone);
+                    const existing = users.find((u) => normalizePhone(u.phone) === cleanPhone);
+                    if (existing) {
+                      if (existing.active === false) {
+                        setError('এই অ্যাকাউন্টটি ব্লক করা হয়েছে।');
+                        return;
+                      }
+                      const updated: User = {
+                        ...existing,
+                        devices: [
+                          {
+                            id: `dev-${Date.now().toString().slice(-5)}`,
+                            device: `${getCurrentDeviceLabel()} (Phone OTP)`,
+                            location: existing.city || 'Bangladesh',
+                            lastActive: 'Active now',
+                            current: true,
+                          },
+                          ...(existing.devices || []).map((d) => ({ ...d, current: false })).slice(0, 3),
+                        ],
+                      };
+                      createLocalSession(updated);
+                      onLogin(updated);
+                    } else {
+                      const created: User = {
+                        id: `usr-p-${Date.now().toString().slice(-5)}`,
+                        name: otpName.trim() || `গ্রাহক ${cleanPhone.slice(-4)}`,
+                        email: `${cleanPhone}@phone.metrix.local`,
+                        phone: cleanPhone,
+                        password: `phone_otp_${Date.now()}`,
+                        city: 'ঢাকা',
+                        address: '',
+                        role: 'customer',
+                        active: true,
+                        devices: [
+                          {
+                            id: `dev-${Date.now().toString().slice(-5)}`,
+                            device: `${getCurrentDeviceLabel()} (Phone OTP)`,
+                            location: 'Bangladesh',
+                            lastActive: 'Active now',
+                            current: true,
+                          },
+                        ],
+                        createdAt: new Date().toISOString().slice(0, 10),
+                      };
+                      createLocalSession(created);
+                      onRegister(created);
+                    }
+                    setPhoneOtpSent('');
+                    setPhoneOtpInput('');
+                    onClose();
+                  }}
+                  className="space-y-3.5"
+                >
+                  <div>
+                    <label className="block text-xs font-bold text-forest-900 mb-1">
+                      ৬ সংখ্যার OTP কোড ({normalizePhone(otpPhone)})
+                    </label>
+                    <input
+                      required
+                      value={phoneOtpInput}
+                      onChange={(e) => setPhoneOtpInput(e.target.value)}
+                      placeholder="123456"
+                      className="w-full h-11 px-4 rounded-xl border border-canvas-300 text-base tracking-[0.25em] font-bold text-center"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full h-11 rounded-full bg-crimson-500 hover:bg-crimson-600 text-white font-display font-bold text-sm"
+                  >
+                    যাচাই করে লগইন করুন
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPhoneOtpSent('');
+                      setPhoneOtpInput('');
+                      setSuccessMsg('');
+                    }}
+                    className="w-full py-1 text-xs font-bold text-forest-700 hover:underline"
+                  >
+                    নম্বর পরিবর্তন করুন
+                  </button>
+                </form>
+              )}
+            </div>
           ) : tab === 'forgot' ? (
             <div className="space-y-4">
               {!forgotUserId ? (
@@ -651,11 +916,39 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
               </div>
 
+              {signupOtpSent && (
+                <div className="p-4 rounded-2xl bg-gold-400/15 border border-gold-400/40 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-forest-900">
+                      ৬ সংখ্যার OTP কোড দিন *
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSignupOtpSent('');
+                        setSignupOtpInput('');
+                        setSuccessMsg('');
+                      }}
+                      className="text-[11px] font-bold text-crimson-600 hover:underline"
+                    >
+                      তথ্য পরিবর্তন করুন
+                    </button>
+                  </div>
+                  <input
+                    required
+                    value={signupOtpInput}
+                    onChange={(e) => setSignupOtpInput(e.target.value)}
+                    placeholder="123456"
+                    className="w-full h-11 px-4 rounded-xl bg-white border border-canvas-300 text-base tracking-[0.25em] font-bold text-center focus:outline-none focus:border-forest-900"
+                  />
+                </div>
+              )}
+
               <button
                 type="submit"
                 className="w-full h-11 rounded-full bg-crimson-500 hover:bg-crimson-600 text-white font-display font-bold text-base transition-colors"
               >
-                অ্যাকাউন্ট তৈরি করুন
+                {signupOtpSent ? 'OTP যাচাই করে অ্যাকাউন্ট খুলুন' : 'OTP পাঠিয়ে এগিয়ে যান'}
               </button>
 
               <button

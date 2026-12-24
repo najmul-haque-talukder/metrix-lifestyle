@@ -22,6 +22,43 @@ export function getCurrentDeviceLabel(): string {
   return `${browser} · ${os}${isMobile ? ' (Mobile)' : ' (Desktop)'}`;
 }
 
+export function normalizeEmail(email: string): string {
+  return (email || '').trim().toLowerCase();
+}
+
+/** Normalize Bangladeshi phone numbers (strips +88, spaces, dashes) for reliable dedupe */
+export function normalizePhone(phone: string): string {
+  const digits = (phone || '').replace(/\D/g, '');
+  if (digits.startsWith('880') && digits.length >= 13) {
+    return digits.slice(2); // e.g. 88017... -> 017...
+  }
+  return digits;
+}
+
+/** Remove duplicate users by normalized email or phone (keeps first/admin record) */
+export function dedupeUsers<T extends { email: string; phone: string; role?: string }>(
+  list: T[]
+): T[] {
+  const seenEmails = new Set<string>();
+  const seenPhones = new Set<string>();
+  // Prioritize admin/staff records first so they are never dropped
+  const sorted = [...list].sort((a, b) => {
+    const rank = (r?: string) => (r === 'admin' ? 0 : r === 'staff' ? 1 : 2);
+    return rank(a.role) - rank(b.role);
+  });
+  const result: T[] = [];
+  for (const u of sorted) {
+    const emailKey = normalizeEmail(u.email);
+    const phoneKey = normalizePhone(u.phone);
+    if (emailKey && seenEmails.has(emailKey)) continue;
+    if (phoneKey.length >= 9 && seenPhones.has(phoneKey)) continue;
+    if (emailKey) seenEmails.add(emailKey);
+    if (phoneKey.length >= 9) seenPhones.add(phoneKey);
+    result.push(u);
+  }
+  return result;
+}
+
 export function getPasswordStrength(pw: string): { score: number; label: string; color: string } {
   let score = 0;
   if (pw.length >= 6) score++;

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://metrix-lifestyle.onrender.com/sitemap.xml

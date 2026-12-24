@@ -86,6 +86,9 @@ export interface User {
   active?: boolean;
   permissions?: string[];
   devices?: LoginDevice[];
+  phoneVerified?: boolean;
+  emailVerified?: boolean;
+  authProvider?: 'password' | 'google' | 'phone_otp';
   createdAt: string;
 }
 
@@ -128,15 +131,6 @@ export interface CouponCode {
   percent: number;
   minOrder: number;
   active: boolean;
-}
-
-export interface NavItemConfig {
-  id: string;
-  label: string;
-  labelEn: string;
-  type: 'home' | 'shop' | 'mega' | 'section' | 'url';
-  target: string;
-  visible: boolean;
 }
 
 export interface SizeChartRow {
