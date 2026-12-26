@@ -5,6 +5,7 @@ import pg from 'pg';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
+import nodemailer from 'nodemailer';
 
 dotenv.config();
 
@@ -97,6 +98,52 @@ function hashOtp(code = '') {
 function safeEqualHex(a, b) {
   if (!a || !b || a.length !== b.length) return false;
   return crypto.timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+}
+
+async function sendEmailOtp(toEmail, code, purpose = 'Account Verification') {
+  const user = process.env.SMTP_USER;
+  const pass = process.env.SMTP_PASS;
+  const host = process.env.SMTP_HOST || 'smtp.gmail.com';
+  const port = Number(process.env.SMTP_PORT || 465);
+  const fromName = process.env.SMTP_FROM_NAME || 'Metrix Lifestyle';
+
+  if (user && pass) {
+    const transporter = nodemailer.createTransport({
+      host,
+      port,
+      secure: port === 465,
+      auth: { user, pass },
+    });
+    const subject = `Your Metrix Lifestyle OTP Code: ${code}`;
+    const html = `
+      <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #e5e7eb;border-radius:16px;background:#ffffff;">
+        <h2 style="color:#0d1f1b;margin:0 0 8px;">Metrix Lifestyle</h2>
+        <p style="color:#374151;font-size:14px;margin:0 0 18px;">
+          আপনার <strong>${purpose}</strong>-এর জন্য ৬ সংখ্যার OTP কোড:
+        </p>
+        <div style="background:#f4f5f2;border:1px dashed #0d1f1b;border-radius:12px;padding:16px;text-align:center;font-size:32px;font-weight:bold;letter-spacing:8px;color:#0d1f1b;">
+          ${code}
+        </div>
+        <p style="color:#6b7280;font-size:12px;margin:18px 0 0;">
+          এই কোডটি <strong>${OTP_TTL_MINUTES} মিনিটের</strong> জন্য বৈধ। কারো সাথে শেয়ার করবেন না।
+        </p>
+      </div>
+    `;
+    await transporter.sendMail({
+      from: `"${fromName}" <${user}>`,
+      to: toEmail,
+      subject,
+      html,
+      text: `Your Metrix Lifestyle OTP code is ${code}. Valid for ${OTP_TTL_MINUTES} minutes.`,
+    });
+    return { sent: true, provider: host };
+  }
+
+  if (IS_PROD) {
+    throw new Error('Free Email OTP not configured (set SMTP_USER and SMTP_PASS in server/.env).');
+  }
+  console.log(`[DEV EMAIL OTP] ${toEmail} -> ${code} (${purpose})`);
+  return { sent: false, provider: 'dev_console' };
 }
 
 async function sendSmsOtp(phone, code, purpose = 'verification') {
@@ -290,6 +337,7 @@ app.get('/api/health', async (_req, res) => {
       ok: true,
       database: 'postgresql',
       mode: IS_PROD ? 'production' : 'development',
+      emailOtpConfigured: Boolean(process.env.SMTP_USER && process.env.SMTP_PASS),
       smsConfigured: Boolean(process.env.BULKSMSBD_API_KEY && process.env.BULKSMSBD_SENDER_ID),
       timestamp: new Date().toISOString(),
     });
@@ -314,7 +362,13 @@ app.post(
       const cleanIdentifier =
         channel === 'email' ? normalizeEmail(identifier) : normalizePhone(identifier);
 
-      if (!cleanIdentifier || (channel === 'phone' && !/^01[3-9]\d{8}$/.test(cleanIdentifier))) {
+      if (!cleanIdentifier) {
+        return res.status(400).json({ error: 'Valid email or Bangladesh mobile number required' });
+      }
+      if (channel === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanIdentifier)) {
+        return res.status(400).json({ error: 'Valid email address required for OTP' });
+      }
+      if (channel === 'phone' && !/^01[3-9]\d{8}$/.test(cleanIdentifier)) {
         return res.status(400).json({ error: 'Valid Bangladesh mobile number (01XXXXXXXXX) required' });
       }
 
@@ -328,9 +382,11 @@ app.post(
         [cleanIdentifier, channel, purpose, codeHash, expiresAt.toISOString()]
       );
 
-      let smsStatus = { sent: false, provider: 'none' };
-      if (channel === 'phone') {
-        smsStatus = await sendSmsOtp(cleanIdentifier, code, purpose);
+      let delivery = { sent: false, provider: 'none' };
+      if (channel === 'email') {
+        delivery = await sendEmailOtp(cleanIdentifier, code, purpose);
+      } else {
+        delivery = await sendSmsOtp(cleanIdentifier, code, purpose);
       }
 
       const response = {
@@ -338,10 +394,11 @@ app.post(
         identifier: cleanIdentifier,
         channel,
         purpose,
-        delivered: smsStatus.sent,
+        delivered: delivery.sent,
+        provider: delivery.provider,
         expiresInSeconds: OTP_TTL_MINUTES * 60,
       };
-      if (!IS_PROD && !smsStatus.sent) {
+      if (!IS_PROD && !delivery.sent) {
         response.devOtp = code;
       }
       res.json(response);
@@ -420,23 +477,25 @@ app.post(
         return res.status(400).json({ error: 'All fields required (password min 6 chars)' });
       }
 
-      // Enforce mandatory OTP verification before creating any account
+      // Enforce mandatory OTP verification (Free Email OTP OR Phone SMS OTP)
       let phoneVerified = false;
+      let emailVerified = false;
       if (verificationId) {
         const { rows: vRows } = await pool.query(
           `SELECT * FROM otp_verifications
-           WHERE id = $1 AND identifier = $2 AND purpose = 'register' AND verified_at IS NOT NULL
+           WHERE id = $1 AND identifier IN ($2, $3) AND purpose = 'register' AND verified_at IS NOT NULL
            LIMIT 1`,
-          [verificationId, cleanPhone]
+          [verificationId, cleanEmail, cleanPhone]
         );
         if (!vRows.length) return res.status(403).json({ error: 'Valid OTP verification required' });
-        phoneVerified = true;
+        if (vRows[0].channel === 'email') emailVerified = true;
+        else phoneVerified = true;
       } else if (otpCode) {
         const { rows: vRows } = await pool.query(
           `SELECT * FROM otp_verifications
-           WHERE identifier = $1 AND purpose = 'register' AND verified_at IS NULL
+           WHERE identifier IN ($1, $2) AND purpose = 'register' AND verified_at IS NULL
            ORDER BY created_at DESC LIMIT 1`,
-          [cleanPhone]
+          [cleanEmail, cleanPhone]
         );
         if (!vRows.length || new Date(vRows[0].expires_at).getTime() < Date.now()) {
           return res.status(400).json({ error: 'Valid OTP required to register' });
@@ -450,17 +509,18 @@ app.post(
         await pool.query('UPDATE otp_verifications SET verified_at = NOW() WHERE id = $1', [
           vRows[0].id,
         ]);
-        phoneVerified = true;
+        if (vRows[0].channel === 'email') emailVerified = true;
+        else phoneVerified = true;
       } else {
         return res.status(400).json({ error: 'OTP verification is mandatory for account creation' });
       }
 
       const hash = await bcrypt.hash(password, 12);
       const { rows } = await pool.query(
-        `INSERT INTO users (name, email, phone, password_hash, city, address, role, phone_verified, auth_provider)
-         VALUES ($1, $2, $3, $4, $5, $6, 'customer', $7, 'password')
+        `INSERT INTO users (name, email, phone, password_hash, city, address, role, phone_verified, email_verified, auth_provider)
+         VALUES ($1, $2, $3, $4, $5, $6, 'customer', $7, $8, 'password')
          RETURNING *`,
-        [name.trim(), cleanEmail, cleanPhone, hash, city, address, phoneVerified]
+        [name.trim(), cleanEmail, cleanPhone, hash, city, address, phoneVerified, emailVerified]
       );
       const user = mapUserRow(rows[0]);
       res.status(201).json({ user, token: signToken(user) });
