@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import bcrypt from 'bcryptjs';
 import { PrismaClient } from '@prisma/client';
 
 dotenv.config();
@@ -6,6 +7,42 @@ dotenv.config();
 const prisma = new PrismaClient();
 
 async function main() {
+  // 0. Default Super Admin (hashed with bcrypt cost 12 — visible in users & admin_list view!)
+  const adminEmail = (process.env.ADMIN_EMAIL || 'metrixjerseys@gmail.com').trim().toLowerCase();
+  const adminPassword = process.env.ADMIN_PASSWORD || 'MetrixLifestyle2027@@';
+  const adminHash = await bcrypt.hash(adminPassword, 12);
+
+  await prisma.user.upsert({
+    where: { email: adminEmail },
+    update: {
+      role: 'admin',
+      active: true,
+      permissions: ['products', 'orders', 'customers', 'emails', 'content', 'settings'],
+    },
+    create: {
+      name: process.env.ADMIN_NAME || 'Metrix Lifestyle Admin',
+      email: adminEmail,
+      phone: process.env.ADMIN_PHONE || '01796759637',
+      passwordHash: adminHash,
+      city: 'ঢাকা',
+      address: 'রাজাবাড়ি চৌরাস্তা, কামারপাড়া, উত্তরা',
+      role: 'admin',
+      active: true,
+      emailVerified: true,
+      phoneVerified: true,
+      authProvider: 'password',
+      permissions: ['products', 'orders', 'customers', 'emails', 'content', 'settings'],
+      devices: [
+        {
+          id: 'dev-adm-1',
+          device: 'Chrome · Windows (Desktop)',
+          location: 'Uttara, Dhaka',
+          lastActive: 'Seeded',
+          current: true,
+        },
+      ],
+    },
+  });
   // 1. Store Settings (Singleton)
   await prisma.storeSettings.upsert({
     where: { id: 1 },
@@ -187,7 +224,7 @@ async function main() {
     await prisma.runwayLook.upsert({ where: { id: look.id }, update: {}, create: look });
   }
 
-  console.log('✓ Prisma seed completed (StoreSettings, Coupons, 7 RunwayLooks)');
+  console.log('✓ Prisma seed completed (Admin, StoreSettings, Coupons, 7 RunwayLooks)');
 }
 
 main()
