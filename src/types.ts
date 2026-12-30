@@ -208,6 +208,28 @@ export interface HeroSlide {
   active: boolean;
 }
 
+export interface RunwayPin {
+  pin: number;
+  productId: string;
+  left: number; // % from left
+  top: number; // % from top
+}
+
+export interface RunwayLook {
+  id: string;
+  eyebrow: string;
+  eyebrowEn: string;
+  title: string;
+  titleEn: string;
+  subtitle: string;
+  subtitleEn: string;
+  image: string;
+  category: CategorySlug | 'all';
+  discountPercent: number;
+  active: boolean;
+  pins: RunwayPin[];
+}
+
 export interface PromoPopupConfig {
   enabled: boolean;
   eyebrow: string;

@@ -39,6 +39,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
+import { RunwayLooksAdminPanel } from './RunwayLooksAdminPanel';
 import { IMAGE_PRESETS } from '../data/seed';
 import { convertImageFileToWebP } from '../utils/webp';
 import { verifyPassword, createLocalSession } from '../utils/auth';
@@ -56,6 +57,7 @@ import {
   ProductColor,
   ProductSize,
   PromoPopupConfig,
+  RunwayLook,
   SizeChartRow,
   SocialLink,
   SocialPlatform,
@@ -81,6 +83,7 @@ interface AdminDashboardProps {
   styleGuides: StyleGuide[];
   lookbookStories: LookbookStory[];
   heroSlides: HeroSlide[];
+  runwayLooks: RunwayLook[];
   popupConfig: PromoPopupConfig;
   settings: StoreSettings;
   notifications: AdminNotification[];
@@ -108,6 +111,7 @@ interface AdminDashboardProps {
   onUpdateStyleGuides: (guides: StyleGuide[]) => void;
   onUpdateLookbookStories: (stories: LookbookStory[]) => void;
   onUpdateHeroSlides: (slides: HeroSlide[]) => void;
+  onUpdateRunwayLooks: (looks: RunwayLook[]) => void;
   onUpdatePopupConfig: (config: PromoPopupConfig) => void;
   onPreviewPopup: () => void;
   onUpdateSettings: (settings: StoreSettings) => void;
@@ -140,6 +144,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   styleGuides,
   lookbookStories,
   heroSlides,
+  runwayLooks,
   popupConfig,
   settings,
   notifications,
@@ -167,6 +172,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onUpdateStyleGuides,
   onUpdateLookbookStories,
   onUpdateHeroSlides,
+  onUpdateRunwayLooks,
   onUpdatePopupConfig,
   onPreviewPopup,
   onUpdateSettings,
@@ -2584,14 +2590,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="space-y-6 animate-hero-up">
             <div>
               <h1 className="font-display text-3xl font-bold text-forest-900">
-                {isEn ? 'Hero Slider Control' : 'হিরো স্লাইডার কন্ট্রোল'}
+                {isEn ? 'Hero & Runway Combo Control' : 'হিরো ও রানওয়ে কম্বো কন্ট্রোল'}
               </h1>
               <p className="text-sm text-forest-600">
                 {isEn
-                  ? 'Add, reorder, pause, or change homepage hero slider images & overlay darkness'
-                  : 'হোমপেজের হিরো স্লাইডার ছবি, শিরোনাম ও ওভারলে এখান থেকে নিয়ন্ত্রণ করুন'}
+                  ? 'Manage all 360° Runway Combo models, images, discounts, and interactive product pins'
+                  : '৩৬০° রানওয়ে কম্বো মডেল, ছবি, ডিসকাউন্ট ও পিন পজিশন এখান থেকে নিয়ন্ত্রণ করুন'}
               </p>
             </div>
+
+            <RunwayLooksAdminPanel
+              looks={runwayLooks}
+              products={products}
+              lang={lang}
+              onUpdateLooks={onUpdateRunwayLooks}
+            />
 
             {/* Live Overlay Darkness Control with Explicit Save Button */}
             <div className="bg-white rounded-2xl border border-canvas-200 shadow-card p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">

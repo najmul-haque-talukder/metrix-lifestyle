@@ -1,23 +1,41 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { ArrowUp, MessageCircle } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { HeroSection } from './components/HeroSection';
 import { StorefrontSections } from './components/StorefrontSections';
-import { ShopCatalog } from './components/ShopCatalog';
 import { Footer } from './components/Footer';
-import { ProductOrderPage } from './components/ProductOrderPage';
-import { CartDrawer } from './components/CartDrawer';
-import { AdminDashboard } from './components/AdminDashboard';
-import { AuthModal } from './components/AuthModal';
-import { AccountDashboard } from './components/AccountDashboard';
 import { MobileBottomNav } from './components/MobileBottomNav';
-import { PromoPopupModal } from './components/PromoPopupModal';
-import { InstallAppModal } from './components/InstallAppModal';
 import {
   QuickSearchModal,
   SizeGuideModal,
   TrackOrderModal,
 } from './components/UtilityModals';
+
+// Code-split heavy views & modals for instant mobile homepage load
+const ShopCatalog = lazy(() =>
+  import('./components/ShopCatalog').then((m) => ({ default: m.ShopCatalog }))
+);
+const ProductOrderPage = lazy(() =>
+  import('./components/ProductOrderPage').then((m) => ({ default: m.ProductOrderPage }))
+);
+const CartDrawer = lazy(() =>
+  import('./components/CartDrawer').then((m) => ({ default: m.CartDrawer }))
+);
+const AdminDashboard = lazy(() =>
+  import('./components/AdminDashboard').then((m) => ({ default: m.AdminDashboard }))
+);
+const AuthModal = lazy(() =>
+  import('./components/AuthModal').then((m) => ({ default: m.AuthModal }))
+);
+const AccountDashboard = lazy(() =>
+  import('./components/AccountDashboard').then((m) => ({ default: m.AccountDashboard }))
+);
+const PromoPopupModal = lazy(() =>
+  import('./components/PromoPopupModal').then((m) => ({ default: m.PromoPopupModal }))
+);
+const InstallAppModal = lazy(() =>
+  import('./components/InstallAppModal').then((m) => ({ default: m.InstallAppModal }))
+);
 import {
   LOOKBOOK_STORIES,
   SEED_DROPS,
@@ -25,6 +43,7 @@ import {
   SEED_ORDERS,
   SEED_POPUP,
   SEED_PRODUCTS,
+  SEED_RUNWAY_LOOKS,
   SEED_SETTINGS,
   SEED_USERS,
   STYLE_GUIDES,
@@ -41,6 +60,7 @@ import {
   Product,
   ProductSize,
   PromoPopupConfig,
+  RunwayLook,
   StoreSettings,
   StyleGuide,
   User,
@@ -94,6 +114,9 @@ export function App() {
   );
   const [heroSlides, setHeroSlides] = useState<HeroSlide[]>(() =>
     loadStorage('metrix_slides_v1', SEED_HERO_SLIDES)
+  );
+  const [runwayLooks, setRunwayLooks] = useState<RunwayLook[]>(() =>
+    loadStorage('metrix_runway_looks_v1', SEED_RUNWAY_LOOKS)
   );
   const [popupConfig, setPopupConfig] = useState<PromoPopupConfig>(() =>
     loadStorage('metrix_popup_v1', SEED_POPUP)
@@ -201,6 +224,7 @@ export function App() {
     [lookbookStories]
   );
   useEffect(() => localStorage.setItem('metrix_slides_v1', JSON.stringify(heroSlides)), [heroSlides]);
+  useEffect(() => localStorage.setItem('metrix_runway_looks_v1', JSON.stringify(runwayLooks)), [runwayLooks]);
   useEffect(() => localStorage.setItem('metrix_popup_v1', JSON.stringify(popupConfig)), [popupConfig]);
   useEffect(() => localStorage.setItem('metrix_settings_v1', JSON.stringify(settings)), [settings]);
 
@@ -545,6 +569,7 @@ export function App() {
     setStyleGuides(STYLE_GUIDES);
     setLookbookStories(LOOKBOOK_STORIES);
     setHeroSlides(SEED_HERO_SLIDES);
+    setRunwayLooks(SEED_RUNWAY_LOOKS);
     setPopupConfig(SEED_POPUP);
     setSettings(SEED_SETTINGS);
     setCart([]);
@@ -554,7 +579,13 @@ export function App() {
 
   if (viewMode === 'admin') {
     return (
-      <>
+      <Suspense
+        fallback={
+          <div className="min-h-screen flex items-center justify-center bg-canvas-100 text-forest-900 font-display font-bold text-sm">
+            Loading Admin Dashboard...
+          </div>
+        }
+      >
         <AdminDashboard
           products={products}
           orders={orders}
@@ -564,6 +595,7 @@ export function App() {
           styleGuides={styleGuides}
           lookbookStories={lookbookStories}
           heroSlides={heroSlides}
+          runwayLooks={runwayLooks}
           popupConfig={popupConfig}
           settings={settings}
           notifications={notifications}
@@ -670,6 +702,10 @@ export function App() {
             setHeroSlides(slides);
             showToast(lang === 'en' ? 'Hero slider updated!' : 'হিরো স্লাইডার আপডেট হয়েছে');
           }}
+          onUpdateRunwayLooks={(looks) => {
+            setRunwayLooks(looks);
+            showToast(lang === 'en' ? 'Runway models updated!' : 'রানওয়ে মডেল আপডেট হয়েছে');
+          }}
           onUpdatePopupConfig={(cfg) => {
             setPopupConfig(cfg);
             showToast(lang === 'en' ? 'Popup settings saved!' : 'পপ-আপ সেটিংস সংরক্ষিত হয়েছে');
@@ -688,7 +724,7 @@ export function App() {
             handleNavigate('shop', cat);
           }}
         />
-      </>
+      </Suspense>
     );
   }
 
@@ -717,11 +753,56 @@ export function App() {
             <HeroSection
               lang={lang}
               slides={heroSlides}
-              overlayOpacity={settings.heroOverlayOpacity ?? 35}
+              runwayLooks={runwayLooks}
+              products={products}
+              overlayOpacity={settings.heroOverlayOpacity ?? 25}
               onSearch={handleHeroSearch}
               onSelectCategory={(cat) => {
                 setSearchQuery('');
                 handleNavigate('shop', cat);
+              }}
+              onOpenProduct={openProductPage}
+              onAddSingleItem={(prod, size) => {
+                const defaultColor = prod.colors[0]?.name || 'স্ট্যান্ডার্ড';
+                addToCart(prod, size, defaultColor, 1);
+              }}
+              onAddCombo={(comboItems, lookTitle, discountPercent) => {
+                setCart((prev) => {
+                  const next = [...prev];
+                  for (const { product, size } of comboItems) {
+                    const color = product.colors[0]?.name || 'স্ট্যান্ডার্ড';
+                    const existingIdx = next.findIndex(
+                      (it) =>
+                        it.productId === product.id &&
+                        it.size === size &&
+                        it.color === color
+                    );
+                    if (existingIdx >= 0) {
+                      next[existingIdx] = {
+                        ...next[existingIdx],
+                        qty: next[existingIdx].qty + 1,
+                      };
+                    } else {
+                      next.push({
+                        productId: product.id,
+                        name: product.name,
+                        image: product.image,
+                        price: product.price,
+                        size,
+                        color,
+                        qty: 1,
+                      });
+                    }
+                  }
+                  return next;
+                });
+                setCartInitialStep('cart');
+                showToast(
+                  lang === 'en'
+                    ? `✓ "${lookTitle}" combo added (${discountPercent}% off)!`
+                    : `✓ "${lookTitle}" কম্বো কার্টে যোগ হয়েছে (${discountPercent}% ছাড়)!`
+                );
+                setCartOpen(true);
               }}
             />
             <StorefrontSections
@@ -742,42 +823,66 @@ export function App() {
             />
           </>
         ) : viewMode === 'product' && activeProduct ? (
-          <ProductOrderPage
-            product={activeProduct}
-            allProducts={products}
-            settings={settings}
-            currentUser={currentUser}
-            lang={lang}
-            onBack={() => {
-              setViewMode(previousView === 'product' ? 'shop' : previousView);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onSelectProduct={openProductPage}
-            onAddToCart={(p, s, c, q, img) => addToCart(p, s, c, q, false, img)}
-            onPlaceDirectOrder={handlePlaceOrder}
-            onOpenSizeGuide={() => setSizeGuideOpen(true)}
-            onOpenTrackOrder={() => setTrackOpen(true)}
-          />
+          <Suspense
+            fallback={
+              <div className="min-h-[60vh] flex items-center justify-center text-sm text-forest-600 font-medium">
+                {lang === 'en' ? 'Loading product...' : 'পণ্য লোড হচ্ছে...'}
+              </div>
+            }
+          >
+            <ProductOrderPage
+              product={activeProduct}
+              allProducts={products}
+              settings={settings}
+              currentUser={currentUser}
+              lang={lang}
+              onBack={() => {
+                setViewMode(previousView === 'product' ? 'shop' : previousView);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onSelectProduct={openProductPage}
+              onAddToCart={(p, s, c, q, img) => addToCart(p, s, c, q, false, img)}
+              onPlaceDirectOrder={handlePlaceOrder}
+              onOpenSizeGuide={() => setSizeGuideOpen(true)}
+              onOpenTrackOrder={() => setTrackOpen(true)}
+            />
+          </Suspense>
         ) : viewMode === 'account' && currentUser ? (
-          <AccountDashboard
-            user={currentUser}
-            orders={orders}
-            onBackHome={() => handleNavigate('storefront')}
-            onUpdateProfile={handleUpdateProfile}
-            onLogout={handleLogout}
-            onOpenShop={() => handleNavigate('shop', 'all')}
-          />
+          <Suspense
+            fallback={
+              <div className="min-h-[60vh] flex items-center justify-center text-sm text-forest-600 font-medium">
+                {lang === 'en' ? 'Loading account...' : 'অ্যাকাউন্ট লোড হচ্ছে...'}
+              </div>
+            }
+          >
+            <AccountDashboard
+              user={currentUser}
+              orders={orders}
+              onBackHome={() => handleNavigate('storefront')}
+              onUpdateProfile={handleUpdateProfile}
+              onLogout={handleLogout}
+              onOpenShop={() => handleNavigate('shop', 'all')}
+            />
+          </Suspense>
         ) : (
-          <ShopCatalog
-            products={products}
-            selectedCategory={selectedCategory}
-            initialQuery={searchQuery}
-            lang={lang}
-            onChangeCategory={setSelectedCategory}
-            onBackHome={() => handleNavigate('storefront')}
-            onOpenProduct={openProductPage}
-            onQuickAdd={handleQuickAdd}
-          />
+          <Suspense
+            fallback={
+              <div className="min-h-[60vh] flex items-center justify-center text-sm text-forest-600 font-medium">
+                {lang === 'en' ? 'Loading collection...' : 'কালেকশন লোড হচ্ছে...'}
+              </div>
+            }
+          >
+            <ShopCatalog
+              products={products}
+              selectedCategory={selectedCategory}
+              initialQuery={searchQuery}
+              lang={lang}
+              onChangeCategory={setSelectedCategory}
+              onBackHome={() => handleNavigate('storefront')}
+              onOpenProduct={openProductPage}
+              onQuickAdd={handleQuickAdd}
+            />
+          </Suspense>
         )}
       </main>
 
@@ -790,38 +895,62 @@ export function App() {
         onOpenInstallApp={() => setInstallModalOpen(true)}
       />
 
-      {/* Interactive Modals & Drawers */}
-      <CartDrawer
-        open={cartOpen}
-        items={cart}
-        allProducts={products}
-        settings={settings}
-        currentUser={currentUser}
-        initialStep={cartInitialStep}
-        onClose={() => {
-          setCartOpen(false);
-          setCartInitialStep('cart');
-        }}
-        onUpdateQty={handleUpdateQty}
-        onRemoveItem={handleRemoveCartItem}
-        onQuickAddProduct={(p, s, c) => addToCart(p, s, c, 1, false, p.image)}
-        onPlaceOrder={handlePlaceOrder}
-      />
-
-      <AuthModal
-        open={authOpen}
-        users={users}
-        logoWhiteUrl={settings.logoWhiteUrl}
-        onClose={() => setAuthOpen(false)}
-        onLogin={handleLogin}
-        onRegister={handleRegister}
-        onResetPassword={(userId, newPass) => {
-          setUsers((prev) =>
-            prev.map((u) => (u.id === userId ? { ...u, password: newPass } : u))
-          );
-          showToast(lang === 'en' ? 'Password reset successfully!' : 'পাসওয়ার্ড সফলভাবে রিসেট হয়েছে!');
-        }}
-      />
+      {/* Interactive Modals & Drawers (Lazy-loaded on demand) */}
+      <Suspense fallback={null}>
+        {cartOpen && (
+          <CartDrawer
+            open={cartOpen}
+            items={cart}
+            allProducts={products}
+            settings={settings}
+            currentUser={currentUser}
+            initialStep={cartInitialStep}
+            onClose={() => {
+              setCartOpen(false);
+              setCartInitialStep('cart');
+            }}
+            onUpdateQty={handleUpdateQty}
+            onRemoveItem={handleRemoveCartItem}
+            onQuickAddProduct={(p, s, c) => addToCart(p, s, c, 1, false, p.image)}
+            onPlaceOrder={handlePlaceOrder}
+          />
+        )}
+        {authOpen && (
+          <AuthModal
+            open={authOpen}
+            users={users}
+            logoWhiteUrl={settings.logoWhiteUrl}
+            onClose={() => setAuthOpen(false)}
+            onLogin={handleLogin}
+            onRegister={handleRegister}
+            onResetPassword={(userId, newPass) => {
+              setUsers((prev) =>
+                prev.map((u) => (u.id === userId ? { ...u, password: newPass } : u))
+              );
+              showToast(lang === 'en' ? 'Password reset successfully!' : 'পাসওয়ার্ড সফলভাবে রিসেট হয়েছে!');
+            }}
+          />
+        )}
+        {popupOpen && (
+          <PromoPopupModal
+            open={popupOpen}
+            config={popupConfig}
+            lang={lang}
+            onClose={() => setPopupOpen(false)}
+            onAction={(cat) => handleNavigate('shop', cat)}
+          />
+        )}
+        {installModalOpen && (
+          <InstallAppModal
+            open={installModalOpen}
+            lang={lang}
+            canDirectInstall={!!deferredPrompt}
+            isIos={isIosDevice}
+            onInstallClick={handleInstallApp}
+            onClose={() => setInstallModalOpen(false)}
+          />
+        )}
+      </Suspense>
 
       <SizeGuideModal
         open={sizeGuideOpen}
@@ -841,23 +970,6 @@ export function App() {
         onClose={() => setSearchOpen(false)}
         onSelectProduct={openProductPage}
         onSearchAll={handleHeroSearch}
-      />
-
-      <PromoPopupModal
-        open={popupOpen}
-        config={popupConfig}
-        lang={lang}
-        onClose={() => setPopupOpen(false)}
-        onAction={(cat) => handleNavigate('shop', cat)}
-      />
-
-      <InstallAppModal
-        open={installModalOpen}
-        lang={lang}
-        canDirectInstall={!!deferredPrompt}
-        isIos={isIosDevice}
-        onInstallClick={handleInstallApp}
-        onClose={() => setInstallModalOpen(false)}
       />
 
       <MobileBottomNav

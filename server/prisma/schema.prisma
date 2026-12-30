@@ -1,0 +1,303 @@
+// =====================================================================
+// Metrix Lifestyle — Production Prisma ORM Schema (PostgreSQL 14+)
+// Synced with database/schema.sql + 360° Runway Combo Looks
+// =====================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// 1. USERS (Customers, Staff & Admins)
+model User {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name          String   @db.VarChar(120)
+  email         String   @unique @db.VarChar(160)
+  phone         String   @default("") @db.VarChar(30)
+  altPhone      String   @default("") @map("alt_phone") @db.VarChar(30)
+  passwordHash  String   @map("password_hash")
+  city          String   @default("ঢাকা") @db.VarChar(80)
+  address       String   @default("")
+  gender        String   @default("") @db.VarChar(30)
+  dob           String   @default("") @db.VarChar(30)
+  preferredSize String   @default("L") @map("preferred_size") @db.VarChar(10)
+  avatarUrl     String?  @map("avatar_url")
+  role          String   @default("customer") @db.VarChar(20)
+  active        Boolean  @default(true)
+  permissions   Json     @default("[]")
+  devices       Json     @default("[]")
+  phoneVerified Boolean  @default(false) @map("phone_verified")
+  emailVerified Boolean  @default(false) @map("email_verified")
+  authProvider  String   @default("password") @map("auth_provider") @db.VarChar(20)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  orders Order[]
+
+  @@index([role], map: "idx_users_role")
+  @@map("users")
+}
+
+// 2. OTP VERIFICATIONS (Mandatory Signup, Login & Password Reset)
+model OtpVerification {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  identifier String    @db.VarChar(160)
+  channel    String    @db.VarChar(16)
+  purpose    String    @db.VarChar(24)
+  codeHash   String    @map("code_hash")
+  attempts   Int       @default(0)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  verifiedAt DateTime? @map("verified_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([identifier, purpose, createdAt(sort: Desc)], map: "idx_otp_identifier_purpose")
+  @@map("otp_verifications")
+}
+
+// 3. PRODUCTS
+model Product {
+  id           String   @id @db.VarChar(40)
+  name         String   @db.VarChar(180)
+  subtitle     String   @default("") @db.VarChar(220)
+  category     String   @db.VarChar(40)
+  price        Int
+  comparePrice Int?     @map("compare_price")
+  badge        String?  @db.VarChar(60)
+  fabric       String   @default("") @db.VarChar(180)
+  fit          String   @default("") @db.VarChar(120)
+  description  String   @default("")
+  image        String
+  sizes        Json     @default("[\"S\",\"M\",\"L\",\"XL\"]")
+  colors       Json     @default("[]")
+  stock        Int      @default(0)
+  featured     Boolean  @default(false)
+  hangingRack  Boolean  @default(true) @map("hanging_rack")
+  soldCount    Int      @default(0) @map("sold_count")
+  rating       Decimal  @default(5.0) @db.Decimal(2, 1)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  orderItems OrderItem[]
+
+  @@index([category], map: "idx_products_category")
+  @@map("products")
+}
+
+// 4. ORDERS
+model Order {
+  id                      String    @id @db.VarChar(30)
+  userId                  String?   @map("user_id") @db.Uuid
+  customerName            String    @map("customer_name") @db.VarChar(120)
+  email                   String?   @db.VarChar(160)
+  phone                   String    @db.VarChar(30)
+  address                 String
+  city                    String    @db.VarChar(80)
+  deliveryZone            String    @map("delivery_zone") @db.VarChar(20)
+  paymentMethod           String    @map("payment_method") @db.VarChar(20)
+  trxId                   String?   @map("trx_id") @db.VarChar(80)
+  subtotal                Int
+  deliveryCharge          Int       @default(0) @map("delivery_charge")
+  discount                Int       @default(0)
+  total                   Int
+  status                  String    @default("pending") @db.VarChar(20)
+  notes                   String?
+  confirmationEmailSent   Boolean   @default(false) @map("confirmation_email_sent")
+  confirmationEmailSentAt DateTime? @map("confirmation_email_sent_at") @db.Timestamptz(6)
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user  User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  items OrderItem[]
+
+  @@index([status], map: "idx_orders_status")
+  @@index([createdAt(sort: Desc)], map: "idx_orders_created_at")
+  @@map("orders")
+}
+
+// 5. ORDER ITEMS
+model OrderItem {
+  id          Int     @id @default(autoincrement())
+  orderId     String  @map("order_id") @db.VarChar(30)
+  productId   String? @map("product_id") @db.VarChar(40)
+  productName String  @map("product_name") @db.VarChar(180)
+  image       String?
+  price       Int
+  size        String  @db.VarChar(10)
+  color       String  @db.VarChar(60)
+  qty         Int
+
+  order   Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([orderId], map: "idx_order_items_order_id")
+  @@map("order_items")
+}
+
+// 6. HERO SLIDES
+model HeroSlide {
+  id          String  @id @db.VarChar(40)
+  eyebrow     String  @db.VarChar(180)
+  eyebrowEn   String  @default("") @map("eyebrow_en") @db.VarChar(180)
+  title       String  @db.VarChar(180)
+  titleEn     String  @default("") @map("title_en") @db.VarChar(180)
+  highlight   String  @default("") @db.VarChar(120)
+  highlightEn String  @default("") @map("highlight_en") @db.VarChar(120)
+  image       String
+  ctaLabel    String  @default("কালেকশন দেখুন") @map("cta_label") @db.VarChar(80)
+  ctaLabelEn  String  @default("Explore Collection") @map("cta_label_en") @db.VarChar(80)
+  ctaCategory String  @default("all") @map("cta_category") @db.VarChar(40)
+  sortOrder   Int     @default(0) @map("sort_order")
+  active      Boolean @default(true)
+
+  @@map("hero_slides")
+}
+
+// 7. 360° RUNWAY COMBO LOOKS (Admin-managed models & hotspot pins)
+model RunwayLook {
+  id              String   @id @db.VarChar(40)
+  eyebrow         String   @db.VarChar(120)
+  eyebrowEn       String   @default("") @map("eyebrow_en") @db.VarChar(120)
+  title           String   @db.VarChar(180)
+  titleEn         String   @default("") @map("title_en") @db.VarChar(180)
+  subtitle        String   @default("")
+  subtitleEn      String   @default("") @map("subtitle_en")
+  image           String
+  category        String   @default("polo") @db.VarChar(40)
+  discountPercent Int      @default(10) @map("discount_percent")
+  pins            Json     @default("[]")
+  sortOrder       Int      @default(0) @map("sort_order")
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([sortOrder], map: "idx_runway_looks_order")
+  @@map("runway_looks")
+}
+
+// 8. PROMOTIONAL POPUP CONFIG (Singleton id = 1)
+model PromoPopup {
+  id                 Int     @id @default(1)
+  enabled            Boolean @default(true)
+  eyebrow            String  @db.VarChar(120)
+  eyebrowEn          String  @default("") @map("eyebrow_en") @db.VarChar(120)
+  title              String  @db.VarChar(180)
+  titleEn            String  @default("") @map("title_en") @db.VarChar(180)
+  description        String  @default("")
+  descriptionEn      String  @default("") @map("description_en")
+  image              String
+  couponCode         String  @default("") @map("coupon_code") @db.VarChar(40)
+  ctaLabel           String  @default("এখনই শপিং করুন") @map("cta_label") @db.VarChar(80)
+  ctaLabelEn         String  @default("Shop Now") @map("cta_label_en") @db.VarChar(80)
+  targetCategory     String  @default("all") @map("target_category") @db.VarChar(40)
+  delaySeconds       Int     @default(4) @map("delay_seconds")
+  showOncePerSession Boolean @default(true) @map("show_once_per_session")
+
+  @@map("promo_popup")
+}
+
+// 9. COUPONS
+model Coupon {
+  code      String   @id @db.VarChar(40)
+  percent   Int
+  minOrder  Int      @default(0) @map("min_order")
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("coupons")
+}
+
+// 10. DROPS & EVENTS
+model Drop {
+  id          String   @id @db.VarChar(40)
+  day         String   @db.VarChar(10)
+  month       String   @db.VarChar(30)
+  title       String   @db.VarChar(180)
+  tag         String   @default("") @db.VarChar(60)
+  category    String   @db.VarChar(20)
+  description String   @default("")
+  image       String
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("drops")
+}
+
+// 11. STYLE GUIDES ("কেনার আগে জানুন")
+model StyleGuide {
+  id        String   @id @db.VarChar(40)
+  title     String   @db.VarChar(220)
+  tag       String   @default("") @db.VarChar(60)
+  readTime  String   @default("৩ মিনিট পড়া") @map("read_time") @db.VarChar(40)
+  image     String
+  content   String
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([sortOrder], map: "idx_style_guides_order")
+  @@map("style_guides")
+}
+
+// 12. LOOKBOOK STORIES ("একটা স্টাইল কাহিনী")
+model LookbookStory {
+  id        String   @id @db.VarChar(40)
+  title     String   @db.VarChar(220)
+  subtitle  String   @default("")
+  author    String   @default("মেট্রিক্স এডিটোরিয়াল") @db.VarChar(120)
+  dateLabel String   @default("") @map("date_label") @db.VarChar(60)
+  image     String
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([sortOrder], map: "idx_lookbook_stories_order")
+  @@map("lookbook_stories")
+}
+
+// 13. ADMIN NOTIFICATIONS
+model AdminNotification {
+  id        String   @id @db.VarChar(60)
+  type      String   @db.VarChar(20)
+  title     String   @db.VarChar(220)
+  message   String
+  targetId  String?  @map("target_id") @db.VarChar(60)
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([read], map: "idx_admin_notifications_read")
+  @@map("admin_notifications")
+}
+
+// 14. STORE SETTINGS (Singleton id = 1)
+model StoreSettings {
+  id                 Int      @id @default(1)
+  brandName          String   @map("brand_name") @db.VarChar(120)
+  tagline            String   @default("") @db.VarChar(180)
+  announcement       String   @default("")
+  phone              String   @db.VarChar(80)
+  email              String   @db.VarChar(160)
+  address            String
+  mapUrl             String   @map("map_url")
+  facebookUrl        String   @map("facebook_url")
+  instagramUrl       String   @default("") @map("instagram_url")
+  youtubeUrl         String   @default("") @map("youtube_url")
+  whatsappUrl        String   @default("") @map("whatsapp_url")
+  socialLinks        Json     @default("[]") @map("social_links")
+  dhakaDelivery      Int      @default(70) @map("dhaka_delivery")
+  outsideDelivery    Int      @default(130) @map("outside_delivery")
+  freeDeliveryMin    Int      @default(0) @map("free_delivery_min")
+  heroOverlayOpacity Int      @default(25) @map("hero_overlay_opacity")
+  logoUrl            String   @default("/images/metrix-logo.png") @map("logo_url")
+  logoWhiteUrl       String   @default("/images/metrix-logo-white.png") @map("logo_white_url")
+  faviconUrl         String   @default("/images/favicon.png") @map("favicon_url")
+  navItems           Json     @default("[]") @map("nav_items")
+  availableTags      Json     @default("[]") @map("available_tags")
+  sizeChart          Json     @default("[]") @map("size_chart")
+  emailSenderName    String   @default("Metrix Lifestyle") @map("email_sender_name") @db.VarChar(120)
+  emailSenderAddress String   @default("metrixjerseys@gmail.com") @map("email_sender_address") @db.VarChar(160)
+  emailReplyTo       String   @default("metrixjerseys@gmail.com") @map("email_reply_to") @db.VarChar(160)
+  emailTemplates     Json     @default("{}") @map("email_templates")
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("store_settings")
+}
