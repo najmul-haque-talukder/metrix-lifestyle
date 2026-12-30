@@ -34,10 +34,12 @@ export async function convertImageFileToWebP(
   const canvas = document.createElement('canvas');
   canvas.width = targetW;
   canvas.height = targetH;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { alpha: true });
   if (!ctx) throw new Error('Canvas 2D context unavailable');
+  ctx.clearRect(0, 0, targetW, targetH);
   ctx.drawImage(img, 0, 0, targetW, targetH);
 
+  // WebP preserves PNG alpha transparency while slashing file size dramatically
   const dataUrl = canvas.toDataURL('image/webp', quality);
   const webpKB = Math.max(1, Math.round((dataUrl.length * 3) / 4 / 1024));
   return { dataUrl, originalKB, webpKB };

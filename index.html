@@ -38,14 +38,34 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/png" href="/images/favicon.png" />
     <link rel="apple-touch-icon" href="/images/favicon.png" />
+
+    <!-- Preload Anek Bangla fonts so brand font renders immediately on first paint -->
+    <link rel="preload" as="font" type="font/ttf" href="/fonts/AnekBangla-Regular.ttf" crossorigin />
+    <link rel="preload" as="font" type="font/ttf" href="/fonts/AnekBangla-Medium.ttf" crossorigin />
+    <link rel="preload" as="font" type="font/ttf" href="/fonts/AnekBangla-SemiBold.ttf" crossorigin />
+    <link rel="preload" as="font" type="font/ttf" href="/fonts/AnekBangla-Bold.ttf" crossorigin />
+
+    <!-- Preload hero active model image for fast LCP -->
+    <link rel="preload" as="image" href="/images/runway-look-1.png" fetchpriority="high" />
+
+    <!-- Load Flaticon UIcons asynchronously so they NEVER block first paint -->
+    <link rel="preconnect" href="https://cdn-uicons.flaticon.com" crossorigin />
     <link
       rel="stylesheet"
       href="https://cdn-uicons.flaticon.com/2.6.0/uicons-regular-rounded/css/uicons-regular-rounded.css"
+      media="print"
+      onload="this.media='all'"
     />
     <link
       rel="stylesheet"
       href="https://cdn-uicons.flaticon.com/2.6.0/uicons-solid-rounded/css/uicons-solid-rounded.css"
+      media="print"
+      onload="this.media='all'"
     />
+    <noscript>
+      <link rel="stylesheet" href="https://cdn-uicons.flaticon.com/2.6.0/uicons-regular-rounded/css/uicons-regular-rounded.css" />
+      <link rel="stylesheet" href="https://cdn-uicons.flaticon.com/2.6.0/uicons-solid-rounded/css/uicons-solid-rounded.css" />
+    </noscript>
     <script src="https://accounts.google.com/gsi/client" async defer></script>
   </head>
   <body class="bg-canvas-100 text-forest-900 antialiased selection:bg-gold-400/30 selection:text-forest-950">

@@ -58,6 +58,7 @@ export const RunwayLooksAdminPanel: React.FC<RunwayLooksAdminPanelProps> = ({
   const [draft, setDraft] = useState<RunwayLook | null>(null);
   const [deleteStepId, setDeleteStepId] = useState<{ id: string; step: 1 | 2 } | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [uploadStat, setUploadStat] = useState<string>('');
 
   const openEditor = (look: RunwayLook) => {
     setEditingId(look.id);
@@ -137,23 +138,15 @@ export const RunwayLooksAdminPanel: React.FC<RunwayLooksAdminPanelProps> = ({
   const handleUploadImage = async (file: File) => {
     if (!draft) return;
     setUploading(true);
+    setUploadStat('');
     try {
-      // Preserve PNG alpha transparency if it's a cutout PNG; otherwise convert to WebP
-      if (file.type === 'image/png') {
-        const reader = new FileReader();
-        reader.onload = () => {
-          if (typeof reader.result === 'string') {
-            setDraft((prev) => (prev ? { ...prev, image: reader.result as string } : prev));
-          }
-          setUploading(false);
-        };
-        reader.readAsDataURL(file);
-      } else {
-        const res = await convertImageFileToWebP(file);
-        setDraft({ ...draft, image: res.dataUrl });
-        setUploading(false);
-      }
+      // ALWAYS convert every image (JPG, PNG, etc.) to lightweight WebP (keeps PNG transparency!)
+      const res = await convertImageFileToWebP(file, 1100, 0.84);
+      setDraft((prev) => (prev ? { ...prev, image: res.dataUrl } : prev));
+      setUploadStat(`WebP: ${res.originalKB} KB → ${res.webpKB} KB`);
     } catch {
+      setUploadStat('');
+    } finally {
       setUploading(false);
     }
   };
@@ -350,11 +343,11 @@ export const RunwayLooksAdminPanel: React.FC<RunwayLooksAdminPanelProps> = ({
                   <span>
                     {uploading
                       ? isEn
-                        ? 'Uploading...'
-                        : 'আপলোড হচ্ছে...'
+                        ? 'Converting to WebP...'
+                        : 'WebP কনভার্ট হচ্ছে...'
                       : isEn
-                      ? 'Upload Cutout PNG / Image'
-                      : 'নতুন ছবি আপলোড করুন (PNG)'}
+                      ? 'Upload Image (Auto WebP)'
+                      : 'ছবি আপলোড করুন (Auto WebP)'}
                   </span>
                   <input
                     type="file"
@@ -366,6 +359,11 @@ export const RunwayLooksAdminPanel: React.FC<RunwayLooksAdminPanelProps> = ({
                     }}
                   />
                 </label>
+                {uploadStat && (
+                  <p className="text-[11px] font-bold text-emerald-700 text-center">
+                    ✓ {uploadStat}
+                  </p>
+                )}
               </div>
 
               {/* Fields & Pin Controls */}

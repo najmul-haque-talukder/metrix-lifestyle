@@ -263,3 +263,12 @@ CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id);
 CREATE INDEX IF NOT EXISTS idx_admin_notifications_read ON admin_notifications(read);
 CREATE INDEX IF NOT EXISTS idx_style_guides_order ON style_guides(sort_order ASC);
 CREATE INDEX IF NOT EXISTS idx_lookbook_stories_order ON lookbook_stories(sort_order ASC);
+
+-- Convenience View: Admin & Staff List (live filtered from users)
+CREATE OR REPLACE VIEW admin_list AS
+SELECT
+  id, name, email, phone, role, active, permissions, devices,
+  email_verified, phone_verified, auth_provider, created_at, updated_at
+FROM users
+WHERE role IN ('admin', 'staff')
+ORDER BY role ASC, created_at DESC;

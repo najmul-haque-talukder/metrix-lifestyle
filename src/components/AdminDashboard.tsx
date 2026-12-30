@@ -1106,24 +1106,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   return (
     <div className="min-h-screen bg-canvas-100 flex flex-col lg:flex-row">
-      {/* Dark Pine Sidebar */}
-      <aside className="w-full lg:w-[270px] bg-forest-900 text-white shrink-0 flex flex-col justify-between">
-        <div>
-          <div className="px-5 py-5 border-b border-white/10 flex items-center justify-between gap-2">
-            <div>
-              <BrandLogo variant="light" compact />
-              <p className="text-[11px] text-gold-300/80 mt-2">
-                {isEn ? 'Admin Control Center' : 'অ্যাডমিন কন্ট্রোল সেন্টার'}
-              </p>
-            </div>
-            <button
-              onClick={onToggleLang}
-              className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-gold-400 hover:text-forest-950 text-[11px] font-bold transition-colors"
-            >
-              {isEn ? 'বাংলা' : 'EN'}
-            </button>
+      {/* Dark Pine Sidebar (Fixed on desktop, sticky top bar on mobile) */}
+      <aside className="w-full lg:w-[270px] lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:h-screen sticky top-0 z-30 bg-forest-900 text-white shrink-0 flex flex-col shadow-lg">
+        <div className="px-5 py-4 lg:py-5 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
+          <div>
+            <BrandLogo variant="light" compact />
+            <p className="text-[11px] text-gold-300/80 mt-1.5 lg:mt-2">
+              {isEn ? 'Admin Control Center' : 'অ্যাডমিন কন্ট্রোল সেন্টার'}
+            </p>
           </div>
-          <nav className="p-3 flex lg:flex-col gap-1.5 overflow-x-auto no-scrollbar">
+          <button
+            onClick={onToggleLang}
+            className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-gold-400 hover:text-forest-950 text-[11px] font-bold transition-colors"
+          >
+            {isEn ? 'বাংলা' : 'EN'}
+          </button>
+        </div>
+
+        <nav className="p-2.5 lg:p-3 flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-x-hidden lg:overflow-y-auto lg:flex-1 no-scrollbar">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = tab === item.id;
@@ -1153,10 +1153,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </button>
               );
             })}
-          </nav>
-        </div>
+        </nav>
 
-        <div className="p-4 border-t border-white/10 hidden lg:flex flex-col gap-2">
+        <div className="p-4 border-t border-white/10 hidden lg:flex flex-col gap-2 shrink-0 bg-forest-950/30">
           <button
             onClick={onExitAdmin}
             className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-gold-300 font-display font-bold text-sm transition-colors"
@@ -1175,7 +1174,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       </aside>
 
       {/* Main Content Area */}
-      <main className="flex-1 min-w-0 p-4 sm:p-8 overflow-x-hidden">
+      <main className="flex-1 min-w-0 lg:ml-[270px] p-4 sm:p-8 overflow-x-hidden">
         {/* Admin Top Notification & Sound Bar */}
         <div className="flex items-center justify-between gap-3 mb-5 pb-4 border-b border-canvas-200/80">
           <div className="flex items-center gap-2">

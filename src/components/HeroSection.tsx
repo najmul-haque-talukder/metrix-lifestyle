@@ -424,10 +424,14 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
           const cosA = Math.cos(angle);
           const depth = (cosA + 1) / 2;
 
-          const xSpread = sinA * (isMobile ? 42 : 34);
-          const yOffset = (1 - depth) * (isMobile ? -18 : -28);
-          const scale = isMobile ? 0.5 + depth * 0.5 : 0.4 + depth * 0.6;
-          const opacity = 0.16 + Math.pow(depth, 1.35) * 0.84;
+          const xSpread = sinA * (isMobile ? 74 : 34);
+          const yOffset = (1 - depth) * (isMobile ? -14 : -28);
+          const scale = isMobile ? 0.42 + depth * 0.58 : 0.4 + depth * 0.6;
+          const opacity = isMobile
+            ? depth > 0.72
+              ? 0.25 + Math.pow(depth, 1.4) * 0.75
+              : 0.08
+            : 0.16 + Math.pow(depth, 1.35) * 0.84;
           // Skip heavy GPU blur on mobile for silky 60fps swipe performance
           const blurPx = isMobile || depth > 0.94 ? 0 : (1 - depth) * 5.8;
           const zIndex = Math.round(depth * 40);

@@ -95,7 +95,7 @@ export function App() {
     loadStorage('metrix_products_v1', SEED_PRODUCTS)
   );
   const [orders, setOrders] = useState<Order[]>(() =>
-    loadStorage('metrix_orders_v1', SEED_ORDERS)
+    loadStorage('metrix_orders_v2', SEED_ORDERS)
   );
   const [users, setUsers] = useState<User[]>(() =>
     dedupeUsers(loadStorage('metrix_users_v2', SEED_USERS))
@@ -137,7 +137,7 @@ export function App() {
   });
   const [cart, setCart] = useState<CartItem[]>(() => loadStorage('metrix_cart_v1', []));
   const [notifications, setNotifications] = useState<AdminNotification[]>(() =>
-    loadStorage('metrix_notifications_v1', [])
+    loadStorage('metrix_notifications_v2', [])
   );
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() =>
     loadStorage('metrix_sound_enabled_v1', true)
@@ -192,7 +192,7 @@ export function App() {
   };
 
   useEffect(() => localStorage.setItem('metrix_products_v1', JSON.stringify(products)), [products]);
-  useEffect(() => localStorage.setItem('metrix_orders_v1', JSON.stringify(orders)), [orders]);
+  useEffect(() => localStorage.setItem('metrix_orders_v2', JSON.stringify(orders)), [orders]);
   useEffect(() => localStorage.setItem('metrix_users_v2', JSON.stringify(users)), [users]);
   useEffect(
     () => localStorage.setItem('metrix_current_user_v1', JSON.stringify(currentUser)),
@@ -302,7 +302,7 @@ export function App() {
   }, [settings.faviconUrl]);
   useEffect(() => localStorage.setItem('metrix_cart_v1', JSON.stringify(cart)), [cart]);
   useEffect(
-    () => localStorage.setItem('metrix_notifications_v1', JSON.stringify(notifications)),
+    () => localStorage.setItem('metrix_notifications_v2', JSON.stringify(notifications)),
     [notifications]
   );
   useEffect(
@@ -346,7 +346,7 @@ export function App() {
   // Cross-tab real-time sync: if a new order or lead arrives from another tab, alert & play sound!
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === 'metrix_notifications_v1' && e.newValue) {
+      if (e.key === 'metrix_notifications_v2' && e.newValue) {
         try {
           const incoming = JSON.parse(e.newValue) as AdminNotification[];
           setNotifications((prev) => {
@@ -359,7 +359,7 @@ export function App() {
           // ignore malformed storage value
         }
       }
-      if (e.key === 'metrix_orders_v1' && e.newValue) {
+      if (e.key === 'metrix_orders_v2' && e.newValue) {
         try {
           setOrders(JSON.parse(e.newValue));
         } catch {

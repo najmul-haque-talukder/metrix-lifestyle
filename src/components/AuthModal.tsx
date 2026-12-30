@@ -93,8 +93,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [googlePromptOpen, setGooglePromptOpen] = useState(false);
   const [googleEmail, setGoogleEmail] = useState('');
   const [googleName, setGoogleName] = useState('');
-  const googleClientId = (import.meta as any).env?.VITE_GOOGLE_CLIENT_ID || '';
+  const googleClientId = String((import.meta as any).env?.VITE_GOOGLE_CLIENT_ID || '').trim();
   const googleBtnRef = useRef<HTMLDivElement>(null);
+  const completeGoogleRef = useRef<
+    (gEmail: string, gName?: string, gPicture?: string, credential?: string) => void
+  >(() => {});
 
   const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -110,33 +113,60 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     );
   };
 
-  // Render official Google button whenever modal opens and VITE_GOOGLE_CLIENT_ID is configured
+  // Render official Google button cleanly with responsive width, one-time init & fresh callback ref
   useEffect(() => {
-    if (!open || !googleClientId || tab === 'forgot') return;
+    if (!open || !googleClientId || tab === 'forgot' || tab === 'phone-otp') return;
+
+    // Ensure GSI script is loaded if missing
+    if (!(window as any).google?.accounts?.id && !document.querySelector('script[src*="accounts.google.com/gsi/client"]')) {
+      const s = document.createElement('script');
+      s.src = 'https://accounts.google.com/gsi/client';
+      s.async = true;
+      s.defer = true;
+      document.head.appendChild(s);
+    }
+
+    let attempts = 0;
+    let timer: ReturnType<typeof setInterval> | null = null;
+
     const tryRender = () => {
       const g = (window as any).google;
       if (!g?.accounts?.id || !googleBtnRef.current) return false;
       try {
-        g.accounts.id.initialize({
-          client_id: googleClientId,
-          callback: (response: { credential?: string }) => {
-            if (!response?.credential) return;
-            try {
-              const decoded = decodeGoogleJwt(response.credential);
-              if (decoded?.email) {
-                completeGoogleSignIn(decoded.email, decoded.name, decoded.picture, response.credential);
+        if ((window as any).__mxGsiInit !== googleClientId) {
+          g.accounts.id.initialize({
+            client_id: googleClientId,
+            auto_select: false,
+            cancel_on_tap_outside: true,
+            callback: (response: { credential?: string }) => {
+              if (!response?.credential) return;
+              try {
+                const decoded = decodeGoogleJwt(response.credential);
+                if (decoded?.email) {
+                  completeGoogleRef.current(
+                    decoded.email,
+                    decoded.name,
+                    decoded.picture,
+                    response.credential
+                  );
+                } else {
+                  setError('Google অ্যাকাউন্ট থেকে ইমেইল পাওয়া যায়নি।');
+                }
+              } catch {
+                setError('Google লগইন তথ্য পড়া যায়নি। আবার চেষ্টা করুন।');
               }
-            } catch {
-              setError('Google লগইন তথ্য পড়া যায়নি। আবার চেষ্টা করুন।');
-            }
-          },
-        });
+            },
+          });
+          (window as any).__mxGsiInit = googleClientId;
+        }
+        const parentW = googleBtnRef.current.parentElement?.clientWidth || 320;
+        const safeWidth = Math.min(360, Math.max(230, parentW - 8));
         googleBtnRef.current.innerHTML = '';
         g.accounts.id.renderButton(googleBtnRef.current, {
           theme: 'outline',
           size: 'large',
           shape: 'pill',
-          width: 340,
+          width: safeWidth,
           text: tab === 'login' ? 'continue_with' : 'signup_with',
         });
         return true;
@@ -144,12 +174,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         return false;
       }
     };
+
     if (!tryRender()) {
-      const timer = setInterval(() => {
-        if (tryRender()) clearInterval(timer);
+      timer = setInterval(() => {
+        attempts += 1;
+        if (tryRender() || attempts >= 25) {
+          if (timer) clearInterval(timer);
+        }
       }, 300);
-      return () => clearInterval(timer);
     }
+    return () => {
+      if (timer) clearInterval(timer);
+    };
   }, [open, tab, googleClientId]);
 
   const completeGoogleSignIn = async (
@@ -233,6 +269,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setGooglePromptOpen(false);
     onClose();
   };
+  completeGoogleRef.current = completeGoogleSignIn;
 
   const handleTriggerGoogleOAuth = () => {
     setError('');
@@ -247,6 +284,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
     setGooglePromptOpen(true);
   };
+
+  useEffect(() => {
+    if (open) {
+      setTab(initialTab);
+      setError('');
+      setGooglePromptOpen(false);
+    }
+  }, [open, initialTab]);
 
   useEffect(() => {
     if (lockSeconds <= 0) return;
@@ -412,18 +457,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return;
     }
 
-    // Step 1: require 6-digit OTP before creating ANY new account
+    // Step 1: require 6-digit EMAIL OTP before creating ANY new account
     if (!signupOtpSent) {
       const otp = String(Math.floor(100000 + Math.random() * 900000));
       setSignupOtpSent(otp);
       setSignupOtpInput('');
-      setSuccessMsg(`যাচাইকরণ OTP পাঠানো হয়েছে (${phone.trim()})! (ডেমো কোড: ${otp})`);
+      setSuccessMsg(`ইমেইল ভেরিফিকেশন OTP পাঠানো হয়েছে (${normEmail})! (ডেমো কোড: ${otp})`);
       return;
     }
 
     // Step 2: verify exact OTP before account creation
     if (signupOtpInput.trim() !== signupOtpSent) {
-      setError('সঠিক ৬ সংখ্যার OTP কোড দিন।');
+      setError('সঠিক ৬ সংখ্যার ইমেইল OTP কোড দিন।');
       return;
     }
 
@@ -437,6 +482,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       address: address.trim(),
       role: 'customer',
       active: true,
+      emailVerified: true,
+      authProvider: 'password',
       devices: [
         {
           id: `dev-${Date.now().toString().slice(-5)}`,
@@ -488,7 +535,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         </div>
 
         {/* Mode Switch Tabs */}
-        <div className="grid grid-cols-2 p-2 bg-canvas-100 border-b border-canvas-200 gap-1.5">
+        <div className="grid grid-cols-2 p-2 bg-canvas-100 border-b border-canvas-200 gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -497,6 +544,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               setSuccessMsg('');
               setSignupOtpSent('');
               setSignupOtpInput('');
+              setGooglePromptOpen(false);
             }}
             className={`py-2 rounded-xl font-display font-bold text-sm transition-colors ${
               tab === 'login'
@@ -514,6 +562,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               setSuccessMsg('');
               setSignupOtpSent('');
               setSignupOtpInput('');
+              setGooglePromptOpen(false);
             }}
             className={`py-2 rounded-xl font-display font-bold text-sm transition-colors ${
               tab === 'register'
@@ -1054,8 +1103,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@domain.com"
-                    className="w-full h-10 px-3 rounded-xl border border-canvas-300 text-sm focus:outline-none focus:border-forest-900"
+                    className={`w-full h-10 px-3 rounded-xl border text-sm focus:outline-none ${
+                      email
+                        ? EMAIL_REGEX.test(email.trim())
+                          ? 'border-emerald-500 focus:border-emerald-600'
+                          : 'border-crimson-500 focus:border-crimson-600'
+                        : 'border-canvas-300 focus:border-forest-900'
+                    }`}
                   />
+                  {email && (
+                    <p
+                      className={`text-[10px] font-bold mt-1 ${
+                        EMAIL_REGEX.test(email.trim()) ? 'text-emerald-700' : 'text-crimson-600'
+                      }`}
+                    >
+                      {EMAIL_REGEX.test(email.trim())
+                        ? '✓ সঠিক ইমেইল — OTP পাঠানো যাবে'
+                        : 'সঠিক ইমেইল ফরম্যাট দিন (যেমন: name@gmail.com)'}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-forest-900 mb-1">মোবাইল *</label>
@@ -1167,9 +1233,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
               <button
                 type="submit"
-                className="w-full h-11 rounded-full bg-crimson-500 hover:bg-crimson-600 text-white font-display font-bold text-base transition-colors"
+                disabled={apiBusy}
+                className="w-full h-11 rounded-full bg-crimson-500 hover:bg-crimson-600 disabled:opacity-60 text-white font-display font-bold text-base transition-colors"
               >
-                {signupOtpSent ? 'OTP যাচাই করে অ্যাকাউন্ট খুলুন' : 'OTP পাঠিয়ে এগিয়ে যান'}
+                {apiBusy
+                  ? signupOtpSent
+                    ? 'OTP যাচাই হচ্ছে...'
+                    : 'ইমেইলে OTP পাঠানো হচ্ছে...'
+                  : signupOtpSent
+                  ? 'OTP যাচাই করে অ্যাকাউন্ট খুলুন'
+                  : 'ইমেইলে OTP পাঠিয়ে এগিয়ে যান'}
               </button>
 
               {googleClientId ? (
